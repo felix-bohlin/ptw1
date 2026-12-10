@@ -414,7 +414,7 @@ static bool weather_fresh(void) {
 
 // The next rain, snow or thunder in the slot's bold accent style, if any.
 static bool forecast_icon_text(IconText *it) {
-  if (!weather_fresh() || s_weather.next_condition == WEATHER_UNKNOWN) {
+  if (s_weather.next_condition == WEATHER_UNKNOWN) {
     return false;
   }
   int16_t line = line_height();
@@ -429,32 +429,24 @@ static bool forecast_icon_text(IconText *it) {
   return true;
 }
 
-static const char *temperature_text(void) {
-  return weather_fresh() ? s_weather_text : "--";
-}
-
 static GFont temperature_font(void) {
   return font(FONT_KEY_GOTHIC_18, FONT_KEY_GOTHIC_24);
 }
 
-// Condition icon on the first line, temperature on the second. A dash when
-// there is no recent reading.
+// Condition icon on the first line, temperature on the second.
 static void draw_weather(GContext *ctx, const Face *f, GPoint center) {
   int16_t line = line_height();
   int16_t top = center.y - line - line / 4;
-  if (weather_fresh()) {
-    int16_t half = line * 7 / 10;
-    GPoint icon_center = GPoint(center.x, center.y - line * 3 / 4);
-    weather_draw_icon(ctx, (WeatherCondition)s_weather.condition, icon_center, half,
-                      color_accent(), color_bg());
-  }
-  draw_text_centered(ctx, temperature_text(), temperature_font(), color_fg(), center.x,
+  weather_draw_icon(ctx, (WeatherCondition)s_weather.condition,
+                    GPoint(center.x, center.y - line * 3 / 4), line * 7 / 10, color_accent(),
+                    color_bg());
+  draw_text_centered(ctx, s_weather_text, temperature_font(), color_fg(), center.x,
                      top + line, px(f, 56));
 }
 
 // One line of text centered on `center`.
 static void draw_temperature(GContext *ctx, GPoint center) {
-  const char *text = temperature_text();
+  const char *text = s_weather_text;
   int16_t line = line_height();
   GFont text_font = temperature_font();
   draw_text_at(ctx, text, text_font, line, color_fg(),
@@ -490,7 +482,7 @@ static void draw_temp_forecast_line(GContext *ctx, const Face *f, GPoint center)
     draw_temperature(ctx, center);
     return;
   }
-  const char *text = temperature_text();
+  const char *text = s_weather_text;
   int16_t line = line_height();
   GFont text_font = temperature_font();
   int16_t temp_w = text_ink_width(text, text_font, line);
@@ -501,6 +493,10 @@ static void draw_temp_forecast_line(GContext *ctx, const Face *f, GPoint center)
 }
 
 static void draw_slot(GContext *ctx, const Face *f, SlotKind kind, GPoint center) {
+  // Weather slots stay empty until there is a recent reading.
+  if (kind >= SLOT_WEATHER && !weather_fresh()) {
+    return;
+  }
   switch (kind) {
     case SLOT_DATE:
       draw_date(ctx, f, center);

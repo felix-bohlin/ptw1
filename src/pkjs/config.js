@@ -191,7 +191,7 @@ function html(s, resolvedCity) {
     '</div>' +
     '<div class="note">Updates every 30 minutes from Open-Meteo. Leave the city empty to use your ' +
     'phone\'s location. No updates during the pause hours; after 3 hours without one the ' +
-    'temperature shows a dash.</div>' +
+    'weather complications stay empty.</div>' +
     '<div class="note">Next bad weather looks up to a week ahead for rain, snow or thunder and ' +
     'shows the hours until it starts, or the weekday if it is a day or more away. Just the icon ' +
     'while it is happening, and nothing when none is forecast.</div></div>' +

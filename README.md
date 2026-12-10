@@ -52,8 +52,8 @@ An analog watchface for the **Pebble Time 2** and **Pebble Round 2**, built with
   fetched when no slot shows weather, or during the pause hours.
 - Each reading includes an hourly forecast for 7 days, which the phone reduces to the first hour
   of rain, snow or thunder. The watch counts down to it on its own between readings.
-- If the last reading is more than 3 hours old, the temperature shows `--` and the forecast is
-  hidden.
+- If the last reading is more than 3 hours old (or there is none yet), the weather slots are left
+  empty.
 - Location: the phone's location, unless a city is set in settings. The city is looked up in the
   phone's language first (so `Göteborg` works on a Swedish phone), then in English. The settings
   page shows which place was found, or that none was.
