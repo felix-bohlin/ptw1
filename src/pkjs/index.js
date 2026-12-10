@@ -1,8 +1,11 @@
-// Phone-side glue: opens the settings page and sends the result to the watch.
+// Phone-side glue: the settings page, and weather readings for the watch.
 
 var config = require('./config');
+var weather = require('./weather');
 
 var STORAGE_KEY = 'ptw1-settings';
+
+var SLOT_WEATHER = 3;
 
 // Keep in sync with settings_defaults() in src/c/settings.c.
 var DEFAULTS = {
@@ -12,14 +15,22 @@ var DEFAULTS = {
   SLOT3: 1,
   SLOT6: 0,
   SLOT9: 0,
-  BATT_THRESHOLD: 20
+  BATT_THRESHOLD: 20,
+  UNITS: 0,
+  WEATHER_PAUSE_START: 0,
+  WEATHER_PAUSE_END: 0,
+  CITY: ''  // phone-only: an empty city means "use the phone's location"
 };
 
+// Settings that only the phone needs; everything else is sent to the watch.
+var PHONE_ONLY = ['CITY'];
+
+// Copies `extra`'s values over `base`, keeping only known keys of the right type.
 function merge(base, extra) {
   var out = {};
   Object.keys(base).forEach(function (k) {
-    var v = extra && typeof extra[k] === 'number' ? extra[k] : base[k];
-    out[k] = v;
+    var ok = extra && typeof extra[k] === typeof base[k];
+    out[k] = ok ? extra[k] : base[k];
   });
   return out;
 }
@@ -30,6 +41,64 @@ function loadSettings() {
   } catch (e) {
     return merge(DEFAULTS, null);
   }
+}
+
+function watchSettings(settings) {
+  var out = {};
+  Object.keys(settings).forEach(function (k) {
+    if (PHONE_ONLY.indexOf(k) < 0) {
+      out[k] = settings[k];
+    }
+  });
+  return out;
+}
+
+function usesWeather(settings) {
+  return settings.SLOT3 === SLOT_WEATHER || settings.SLOT6 === SLOT_WEATHER ||
+    settings.SLOT9 === SLOT_WEATHER;
+}
+
+// Same rule as settings_weather_paused() in src/c/settings.c.
+function weatherPaused(settings, hour) {
+  var start = settings.WEATHER_PAUSE_START, end = settings.WEATHER_PAUSE_END;
+  if (start === end) {
+    return false;
+  }
+  return start < end ? (hour >= start && hour < end) : (hour >= start || hour < end);
+}
+
+// `then` runs after the watch acknowledges (or rejects) the message, so
+// messages are never sent while another is still in flight.
+function send(message, what, then) {
+  Pebble.sendAppMessage(message, function () {
+    console.log('PTW1 ' + what + ' sent');
+    if (then) {
+      then();
+    }
+  }, function (err) {
+    console.log('PTW1 ' + what + ' failed to send: ' + JSON.stringify(err));
+    if (then) {
+      then();
+    }
+  });
+}
+
+// `force` skips the pause-hours check (used when the watch asks explicitly,
+// since the watch has already applied it).
+function updateWeather(force) {
+  var settings = loadSettings();
+  if (!usesWeather(settings)) {
+    return;
+  }
+  if (!force && weatherPaused(settings, new Date().getHours())) {
+    console.log('PTW1 weather: paused at this hour');
+    return;
+  }
+  weather.fetch(settings.CITY, function (reading) {
+    send(reading, 'weather');
+  }, function (err) {
+    console.log('PTW1 weather failed: ' + err);
+  });
 }
 
 function parseResponse(response) {
@@ -48,11 +117,18 @@ function parseResponse(response) {
 }
 
 Pebble.addEventListener('ready', function () {
-  console.log('PTW1 PebbleKit JS ready');
+  updateWeather(false);
+});
+
+Pebble.addEventListener('appmessage', function (e) {
+  if (e.payload && e.payload.WEATHER_REQUEST) {
+    updateWeather(true);
+  }
 });
 
 Pebble.addEventListener('showConfiguration', function () {
-  Pebble.openURL(config.url(loadSettings()));
+  var settings = loadSettings();
+  Pebble.openURL(config.url(settings, weather.resolvedCity(settings.CITY)));
 });
 
 Pebble.addEventListener('webviewclosed', function (e) {
@@ -60,11 +136,12 @@ Pebble.addEventListener('webviewclosed', function (e) {
   if (!received) {
     return;  // cancelled
   }
-  var settings = merge(loadSettings(), received);
+  var before = loadSettings();
+  var settings = merge(before, received);
   localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
-  Pebble.sendAppMessage(settings, function () {
-    console.log('PTW1 settings sent');
-  }, function (err) {
-    console.log('PTW1 settings failed to send: ' + JSON.stringify(err));
-  });
+  var newlyNeeded = usesWeather(settings) && !usesWeather(before);
+  var refetch = newlyNeeded || settings.CITY !== before.CITY;
+  send(watchSettings(settings), 'settings', refetch ? function () {
+    updateWeather(true);
+  } : null);
 });

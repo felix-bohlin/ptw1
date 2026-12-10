@@ -6,11 +6,15 @@
 //
 // The face is laid out in the layer's unobstructed bounds, so it shrinks to
 // fit above Timeline Quick View instead of being covered by it.
+//
+// Weather comes from the phone (src/pkjs). The watch decides when a new
+// reading is due and asks for one, except during the user's pause hours.
 
 #include <pebble.h>
 #include <locale.h>
 
 #include "settings.h"
+#include "weather.h"
 
 // Platforms frozen before SDK revision 95 have no backlight events.
 #if !defined(PBL_PLATFORM_APLITE) && !defined(PBL_PLATFORM_BASALT) && \
@@ -23,6 +27,9 @@
 // Screens at least this size use the larger slot fonts (Pebble Round 2).
 #define LARGE_SCREEN_UNIT 240
 #define BATTERY_CRITICAL_PERCENT 10
+// Minimum time between weather requests, so a phone that doesn't answer isn't
+// asked every minute.
+#define WEATHER_RETRY_S (5 * 60)
 
 // ---------------------------------------------------------------------------
 // State
@@ -34,11 +41,14 @@ static Settings s_settings;
 static struct tm s_now;
 static bool s_show_seconds;
 static BatteryChargeState s_battery;
+static WeatherReading s_weather;
+static time_t s_last_weather_request;
 static bool s_large_screen;
 
 static char s_weekday[16];
 static char s_day[4];
 static char s_battery_text[8];
+static char s_weather_text[8];
 
 // ---------------------------------------------------------------------------
 // Styles
@@ -281,6 +291,22 @@ static void draw_battery(GContext *ctx, const Face *f, GPoint center) {
                      color, center.x, center.y - gap, px(f, 56));
 }
 
+// Condition icon on the first line, temperature on the second. A dash when
+// there is no recent reading.
+static void draw_weather(GContext *ctx, const Face *f, GPoint center) {
+  int16_t line = line_height();
+  int16_t top = center.y - line - line / 4;
+  bool fresh = weather_is_fresh(&s_weather, time(NULL));
+  if (fresh) {
+    int16_t half = line * 7 / 10;
+    GPoint icon_center = GPoint(center.x, center.y - line * 3 / 4);
+    weather_draw_icon(ctx, (WeatherCondition)s_weather.condition, icon_center, half,
+                      color_accent(), color_bg());
+  }
+  draw_text_centered(ctx, fresh ? s_weather_text : "--", font(FONT_KEY_GOTHIC_18, FONT_KEY_GOTHIC_24),
+                     color_fg(), center.x, top + line, px(f, 56));
+}
+
 static void draw_slot(GContext *ctx, const Face *f, SlotKind kind, GPoint center) {
   switch (kind) {
     case SLOT_DATE:
@@ -288,6 +314,9 @@ static void draw_slot(GContext *ctx, const Face *f, SlotKind kind, GPoint center
       break;
     case SLOT_BATTERY:
       draw_battery(ctx, f, center);
+      break;
+    case SLOT_WEATHER:
+      draw_weather(ctx, f, center);
       break;
     case SLOT_EMPTY:
     default:
@@ -344,10 +373,37 @@ static void update_date_text(void) {
   snprintf(s_day, sizeof(s_day), "%d", s_now.tm_mday);
 }
 
+static void update_weather_text(void) {
+  snprintf(s_weather_text, sizeof(s_weather_text), "%d\u00B0",
+           weather_temperature(&s_weather, s_settings.units));
+}
+
+// Ask the phone for a new reading when one is due, the phone is connected and
+// weather updates aren't paused at this hour.
+static void maybe_request_weather(void) {
+  time_t now = time(NULL);
+  if (!settings_uses_slot(&s_settings, SLOT_WEATHER) ||
+      settings_weather_paused(&s_settings, s_now.tm_hour) ||
+      !weather_needs_update(&s_weather, now) ||
+      (now >= s_last_weather_request && now - s_last_weather_request < WEATHER_RETRY_S) ||
+      !connection_service_peek_pebble_app_connection()) {
+    return;
+  }
+  DictionaryIterator *iter;
+  if (app_message_outbox_begin(&iter) != APP_MSG_OK) {
+    return;
+  }
+  dict_write_uint8(iter, MESSAGE_KEY_WEATHER_REQUEST, 1);
+  if (app_message_outbox_send() == APP_MSG_OK) {
+    s_last_weather_request = now;
+  }
+}
+
 static void tick_handler(struct tm *tick_time, TimeUnits changed) {
   s_now = *tick_time;
   if (changed & MINUTE_UNIT) {
     update_date_text();
+    maybe_request_weather();
   }
   layer_mark_dirty(s_canvas);
 }
@@ -392,7 +448,26 @@ typedef struct {
   uint8_t *field;
 } SettingField;
 
-static void inbox_received(DictionaryIterator *iter, void *context) {
+// A weather reading from the phone.
+static bool receive_weather(DictionaryIterator *iter) {
+  Tuple *temp = dict_find(iter, MESSAGE_KEY_WEATHER_TEMP);
+  Tuple *condition = dict_find(iter, MESSAGE_KEY_WEATHER_CONDITION);
+  if (!temp || !condition) {
+    return false;
+  }
+  s_weather = (WeatherReading){
+    .temp_c10 = (int16_t)temp->value->int32,
+    .condition = (uint8_t)condition->value->int32 < WEATHER_CONDITION_COUNT
+                     ? (uint8_t)condition->value->int32 : WEATHER_UNKNOWN,
+    .updated = (int32_t)time(NULL),
+  };
+  weather_save(&s_weather);
+  update_weather_text();
+  return true;
+}
+
+// Settings from the settings page. Returns false if the message had none.
+static bool receive_settings(DictionaryIterator *iter) {
   const SettingField fields[] = {
     { MESSAGE_KEY_STYLE, &s_settings.style },
     { MESSAGE_KEY_THEME, &s_settings.theme },
@@ -401,16 +476,32 @@ static void inbox_received(DictionaryIterator *iter, void *context) {
     { MESSAGE_KEY_SLOT6, &s_settings.slots[SLOT_6] },
     { MESSAGE_KEY_SLOT9, &s_settings.slots[SLOT_9] },
     { MESSAGE_KEY_BATT_THRESHOLD, &s_settings.battery_threshold },
+    { MESSAGE_KEY_UNITS, &s_settings.units },
+    { MESSAGE_KEY_WEATHER_PAUSE_START, &s_settings.weather_pause_start },
+    { MESSAGE_KEY_WEATHER_PAUSE_END, &s_settings.weather_pause_end },
   };
+  bool found = false;
   for (size_t i = 0; i < ARRAY_LENGTH(fields); i++) {
     Tuple *t = dict_find(iter, fields[i].key);
     if (t) {
       *fields[i].field = (uint8_t)t->value->int32;
+      found = true;
     }
   }
-  settings_sanitize(&s_settings);
-  settings_save(&s_settings);
-  layer_mark_dirty(s_canvas);
+  if (found) {
+    settings_sanitize(&s_settings);
+    settings_save(&s_settings);
+    update_weather_text();  // units may have changed
+  }
+  return found;
+}
+
+static void inbox_received(DictionaryIterator *iter, void *context) {
+  bool changed = receive_weather(iter);
+  changed |= receive_settings(iter);
+  if (changed) {
+    layer_mark_dirty(s_canvas);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -433,7 +524,12 @@ static void window_unload(Window *window) {
 
 static void init(void) {
   settings_load(&s_settings);
+  weather_load(&s_weather);
+  update_weather_text();
   refresh_time();
+  // The phone fetches weather itself when the face starts, so the watch's
+  // first request waits for the retry interval.
+  s_last_weather_request = time(NULL);
 
   s_window = window_create();
   window_set_window_handlers(s_window, (WindowHandlers){
@@ -455,9 +551,9 @@ static void init(void) {
     .change = unobstructed_change,
   }, NULL);
 
-  // Settings arrive as one message of seven small integers.
+  // Messages are a handful of small integers: settings or a weather reading.
   app_message_register_inbox_received(inbox_received);
-  app_message_open(128, 16);
+  app_message_open(160, 32);
 }
 
 static void deinit(void) {

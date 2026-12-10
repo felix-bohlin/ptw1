@@ -31,8 +31,31 @@ var ACCENTS = [
 var SLOT_KINDS = [
   { value: 0, label: 'Empty' },
   { value: 1, label: 'Date' },
-  { value: 2, label: 'Battery warning' }
+  { value: 2, label: 'Battery warning' },
+  { value: 3, label: 'Weather' }
 ];
+
+var UNITS = [
+  { value: 0, label: '\u00B0C' },
+  { value: 1, label: '\u00B0F' }
+];
+
+var YES_NO = [
+  { value: 0, label: 'No' },
+  { value: 1, label: 'Yes' }
+];
+
+function pad2(n) {
+  return (n < 10 ? '0' : '') + n;
+}
+
+function hours(name, current) {
+  var opts = [];
+  for (var h = 0; h < 24; h++) {
+    opts.push({ value: h, label: pad2(h) + ':00' });
+  }
+  return select(name, opts, current);
+}
 
 function argbToCss(argb) {
   var r = ((argb >> 4) & 3) * 85;
@@ -92,20 +115,43 @@ var CSS =
   '.sw span{display:block;width:36px;height:36px;border-radius:50%;border:3px solid transparent}' +
   '.sw input:checked+span{border-color:#fff}' +
   '.note{color:#888;font-size:13px;margin-top:6px}' +
+  'input[type=text]{font-size:16px;background:#2a2a2a;color:#eee;border:0;border-radius:8px;' +
+  'padding:6px 8px;width:55%}' +
   'button{display:block;width:100%;margin:28px 0 8px;padding:14px;font-size:17px;font-weight:600;' +
   'color:#000;background:#5af;border:0;border-radius:12px}';
 
 var SCRIPT =
   'function val(n){var e=document.querySelector("[name="+n+"]:checked")||document.querySelector("select[name="+n+"]");' +
   'return e?parseInt(e.value,10):undefined}' +
+  'function showPause(){document.getElementById("pausehours").style.display=val("PAUSE")?"":"none"}' +
+  'document.querySelector("select[name=PAUSE]").addEventListener("change",showPause);showPause();' +
   'document.getElementById("save").addEventListener("click",function(){' +
-  'var keys=["STYLE","THEME","ACCENT","SLOT3","SLOT6","SLOT9","BATT_THRESHOLD"],out={};' +
+  'var keys=["STYLE","THEME","ACCENT","SLOT3","SLOT6","SLOT9","BATT_THRESHOLD","UNITS",' +
+  '"WEATHER_PAUSE_START","WEATHER_PAUSE_END"],out={};' +
   'keys.forEach(function(k){var v=val(k);if(v!==undefined&&!isNaN(v))out[k]=v});' +
+  'if(!val("PAUSE")){out.WEATHER_PAUSE_START=0;out.WEATHER_PAUSE_END=0}' +
+  'out.CITY=document.querySelector("input[name=CITY]").value.trim();' +
   'var m=/[?&]return_to=([^&]*)/.exec(location.search);' +
   'var base=m?decodeURIComponent(m[1]):"pebblejs://close#";' +
   'document.location=base+encodeURIComponent(JSON.stringify(out))});';
 
-function html(s) {
+// `resolvedCity` is what the city setting was matched to (see weather.js), or null.
+function cityNote(resolved) {
+  if (resolved && resolved.notFound) {
+    return '<div class="note">City not found, so the phone\'s location is used. ' +
+      'Try the English name.</div>';
+  }
+  if (resolved && resolved.label) {
+    return '<div class="note">Found: ' + escapeHtml(resolved.label) + '</div>';
+  }
+  return '';
+}
+
+function html(s, resolvedCity) {
+  var paused = s.WEATHER_PAUSE_START !== s.WEATHER_PAUSE_END;
+  // Suggest a night-time pause when none is set yet.
+  var pauseStart = paused ? s.WEATHER_PAUSE_START : 23;
+  var pauseEnd = paused ? s.WEATHER_PAUSE_END : 6;
   return '<!DOCTYPE html><html><head><meta charset="utf-8">' +
     '<meta name="viewport" content="width=device-width,initial-scale=1">' +
     '<title>PTW1 settings</title><style>' + CSS + '</style></head><body>' +
@@ -122,12 +168,25 @@ function html(s) {
     '<h2>Battery warning</h2><div class="card">' +
     '<div class="row"><span>Show at or below</span>' + thresholds(s.BATT_THRESHOLD) + '</div>' +
     '<div class="note">Turns red at 10% or below.</div></div>' +
+    '<h2>Weather</h2><div class="card">' +
+    '<div class="row"><span>Units</span><span>' + radios('UNITS', UNITS, s.UNITS) + '</span></div>' +
+    '<div class="row"><span>City</span><input type="text" name="CITY" placeholder="Phone location" value="' +
+    escapeHtml(s.CITY) + '"></div>' +
+    cityNote(resolvedCity) +
+    '<div class="row"><span>Pause updates</span>' + select('PAUSE', YES_NO, paused ? 1 : 0) + '</div>' +
+    '<div id="pausehours">' +
+    '<div class="row"><span>From</span>' + hours('WEATHER_PAUSE_START', pauseStart) + '</div>' +
+    '<div class="row"><span>To</span>' + hours('WEATHER_PAUSE_END', pauseEnd) + '</div>' +
+    '</div>' +
+    '<div class="note">Updates every 30 minutes from Open-Meteo. Leave the city empty to use your ' +
+    'phone\'s location. No updates during the pause hours; after 3 hours without one the slot ' +
+    'shows a dash.</div></div>' +
     '<button id="save">Save</button>' +
     '<script>' + SCRIPT + '</script></body></html>';
 }
 
 module.exports = {
-  url: function (settings) {
-    return 'data:text/html;charset=utf-8,' + encodeURIComponent(html(settings));
+  url: function (settings, resolvedCity) {
+    return 'data:text/html;charset=utf-8,' + encodeURIComponent(html(settings, resolvedCity));
   }
 };

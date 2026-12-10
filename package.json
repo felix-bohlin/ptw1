@@ -2,7 +2,9 @@
   "name": "ptw1",
   "author": "felix-bohlin",
   "version": "1.0.0",
-  "keywords": ["pebble-app"],
+  "keywords": [
+    "pebble-app"
+  ],
   "private": true,
   "dependencies": {},
   "pebble": {
@@ -22,7 +24,20 @@
       "watchface": true
     },
     "capabilities": [
-      "configurable"
+      "configurable",
+      "location"
+    ],
+    "usesPermissions": [
+      "Location",
+      {
+        "name": "Internet",
+        "parameters": {
+          "domains": [
+            "api.open-meteo.com",
+            "geocoding-api.open-meteo.com"
+          ]
+        }
+      }
     ],
     "messageKeys": [
       "STYLE",
@@ -31,7 +46,13 @@
       "SLOT3",
       "SLOT6",
       "SLOT9",
-      "BATT_THRESHOLD"
+      "BATT_THRESHOLD",
+      "UNITS",
+      "WEATHER_PAUSE_START",
+      "WEATHER_PAUSE_END",
+      "WEATHER_TEMP",
+      "WEATHER_CONDITION",
+      "WEATHER_REQUEST"
     ],
     "resources": {
       "media": []
