@@ -14,6 +14,9 @@ void weather_load(WeatherReading *w) {
   if (w->condition >= WEATHER_CONDITION_COUNT) {
     w->condition = WEATHER_UNKNOWN;
   }
+  if (!weather_is_bad(w->next_condition)) {
+    w->next_condition = WEATHER_UNKNOWN;
+  }
 }
 
 void weather_save(const WeatherReading *w) {
@@ -32,6 +35,10 @@ bool weather_is_fresh(const WeatherReading *w, time_t now) {
 
 bool weather_needs_update(const WeatherReading *w, time_t now) {
   return age_at_least(w, now, UPDATE_INTERVAL_S);
+}
+
+bool weather_is_bad(WeatherCondition condition) {
+  return condition == WEATHER_RAIN || condition == WEATHER_SNOW || condition == WEATHER_THUNDER;
 }
 
 static int round_tenths(int32_t tenths) {
@@ -67,6 +74,7 @@ static void draw_sun(GContext *ctx, GPoint c, int16_t half, GColor color) {
   }
 }
 
+// A crescent: a disc with a bite taken out of its upper right.
 static void draw_moon(GContext *ctx, GPoint c, int16_t half, GColor color, GColor bg) {
   graphics_context_set_fill_color(ctx, color);
   graphics_fill_circle(ctx, c, part(half, 70));
@@ -74,19 +82,21 @@ static void draw_moon(GContext *ctx, GPoint c, int16_t half, GColor color, GColo
   graphics_fill_circle(ctx, GPoint(c.x + part(half, 38), c.y - part(half, 28)), part(half, 58));
 }
 
-// A flat-bottomed cloud; `grow` enlarges it by that many pixels all round so it
-// can be drawn first in the background color as a separating outline.
+// A flat-bottomed cloud, symmetric about `c` so it centers cleanly; `grow`
+// enlarges it by that many pixels all round so it can be drawn first in the
+// background color as a separating outline.
 static void fill_cloud(GContext *ctx, GPoint c, int16_t half, int16_t grow, GColor color) {
   graphics_context_set_fill_color(ctx, color);
-  graphics_fill_circle(ctx, GPoint(c.x - part(half, 40), c.y + part(half, 10)),
+  // Left puff, big middle puff, right puff; outer edges at -82% and +82%.
+  graphics_fill_circle(ctx, GPoint(c.x - part(half, 44), c.y + part(half, 10)),
                        part(half, 38) + grow);
-  graphics_fill_circle(ctx, GPoint(c.x + part(half, 8), c.y - part(half, 16)),
+  graphics_fill_circle(ctx, GPoint(c.x + part(half, 4), c.y - part(half, 16)),
                        part(half, 52) + grow);
-  graphics_fill_circle(ctx, GPoint(c.x + part(half, 52), c.y + part(half, 14)),
+  graphics_fill_circle(ctx, GPoint(c.x + part(half, 48), c.y + part(half, 14)),
                        part(half, 34) + grow);
   int16_t top = c.y + part(half, 10);
   graphics_fill_rect(ctx,
-                     GRect(c.x - part(half, 40) - grow, top - grow,
+                     GRect(c.x - part(half, 44) - grow, top - grow,
                            part(half, 92) + 2 * grow, part(half, 38) + 2 * grow),
                      0, GCornerNone);
 }
@@ -147,44 +157,59 @@ static void draw_fog(GContext *ctx, GPoint c, int16_t half, GColor color) {
   }
 }
 
+static GPoint offset(GPoint c, int16_t half, int dx, int dy) {
+  return GPoint(c.x + part(half, dx), c.y + part(half, dy));
+}
+
+// Every icon's visible ink is centered on `center`, so an icon lines up with
+// text beside or under it. The offsets below move each drawing's own center to
+// make that so.
 void weather_draw_icon(GContext *ctx, WeatherCondition condition, GPoint center, int16_t half,
                        GColor color, GColor bg) {
-  // Sun or moon peeking out from behind a cloud.
-  GPoint behind = GPoint(center.x - part(half, 25), center.y - part(half, 28));
-  GPoint front = GPoint(center.x + part(half, 18), center.y + part(half, 22));
-
   switch (condition) {
     case WEATHER_CLEAR_DAY:
       draw_sun(ctx, center, half, color);
       break;
     case WEATHER_CLEAR_NIGHT:
-      draw_moon(ctx, center, half, color, bg);
+      draw_moon(ctx, offset(center, half, 2, 0), half, color, bg);
       break;
     case WEATHER_PARTLY_DAY:
-      draw_sun(ctx, behind, part(half, 85), color);
-      draw_cloud(ctx, front, part(half, 82), color, bg);
+      // Sun peeking out from behind a cloud.
+      draw_sun(ctx, offset(center, half, -10, -2), part(half, 85), color);
+      draw_cloud(ctx, offset(center, half, 33, 47), part(half, 82), color, bg);
       break;
     case WEATHER_PARTLY_NIGHT:
-      draw_moon(ctx, behind, part(half, 90), color, bg);
-      draw_cloud(ctx, front, part(half, 82), color, bg);
+      draw_moon(ctx, offset(center, half, -19, -12), part(half, 90), color, bg);
+      draw_cloud(ctx, offset(center, half, 24, 38), part(half, 82), color, bg);
       break;
     case WEATHER_CLOUDY:
-      draw_cloud(ctx, center, half, color, bg);
+      draw_cloud(ctx, offset(center, half, 0, 10), half, color, bg);
       break;
     case WEATHER_FOG:
       draw_fog(ctx, center, half, color);
       break;
     case WEATHER_RAIN:
-      draw_rain(ctx, center, half, color, bg);
+      draw_rain(ctx, offset(center, half, 0, -10), half, color, bg);
       break;
     case WEATHER_SNOW:
-      draw_snow(ctx, center, half, color, bg);
+      draw_snow(ctx, offset(center, half, 0, -10), half, color, bg);
       break;
     case WEATHER_THUNDER:
-      draw_thunder(ctx, center, half, color, bg);
+      draw_thunder(ctx, offset(center, half, 0, -17), half, color, bg);
       break;
     case WEATHER_UNKNOWN:
     default:
       break;
   }
+}
+
+int16_t weather_icon_half_width(WeatherCondition condition, int16_t half) {
+  // Measured ink extents, in percent of `half`.
+  static const uint8_t WIDTH[WEATHER_CONDITION_COUNT] = {
+    [WEATHER_UNKNOWN] = 0,      [WEATHER_CLEAR_DAY] = 100,    [WEATHER_CLEAR_NIGHT] = 66,
+    [WEATHER_PARTLY_DAY] = 88,  [WEATHER_PARTLY_NIGHT] = 75,  [WEATHER_CLOUDY] = 75,
+    [WEATHER_FOG] = 85,         [WEATHER_RAIN] = 62,          [WEATHER_SNOW] = 62,
+    [WEATHER_THUNDER] = 62,
+  };
+  return condition < WEATHER_CONDITION_COUNT ? part(half, WIDTH[condition]) : 0;
 }

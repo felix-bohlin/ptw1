@@ -1,5 +1,6 @@
-// Fetches the current weather from Open-Meteo (free, no API key) for either a
-// fixed city or the phone's location. ES5 for every PebbleKit JS runtime.
+// Fetches the current weather and the next rain, snow or thunder from
+// Open-Meteo (free, no API key) for either a fixed city or the phone's
+// location. ES5 for every PebbleKit JS runtime.
 
 // Keep in sync with WeatherCondition in src/c/weather.h.
 var CONDITION = {
@@ -182,10 +183,39 @@ function locate(city, onSuccess, onError) {
   }
 }
 
-// Calls onReading({ WEATHER_TEMP: tenths of a degree C, WEATHER_CONDITION }).
+// How far ahead to look for bad weather. The watch names the weekday for
+// anything a day or more away, so this stays under a week to keep weekday
+// names unambiguous.
+var FORECAST_DAYS = 7;
+
+function isBad(cond) {
+  return cond === CONDITION.RAIN || cond === CONDITION.SNOW || cond === CONDITION.THUNDER;
+}
+
+// The first hour, starting with the one in progress, with rain, snow or
+// thunder: { condition, time (seconds since 1970) }, or null if none.
+function nextBadWeather(hourly, now) {
+  var times = (hourly && hourly.time) || [];
+  var codes = (hourly && hourly.weather_code) || [];
+  for (var i = 0; i < times.length && i < codes.length; i++) {
+    if (times[i] + 3600 <= now) {
+      continue;  // already over
+    }
+    var cond = condition(codes[i], true);
+    if (isBad(cond)) {
+      return { condition: cond, time: times[i] };
+    }
+  }
+  return null;
+}
+
+// Calls onReading({ WEATHER_TEMP: tenths of a degree C, WEATHER_CONDITION,
+// WEATHER_NEXT_CONDITION: 0 for none, WEATHER_NEXT_TIME: when it starts }).
 function fetchWeather(city, onReading, onError) {
   locate(city, function (coords) {
-    var url = 'https://api.open-meteo.com/v1/forecast?current=temperature_2m,weather_code,is_day' +
+    var url = 'https://api.open-meteo.com/v1/forecast' +
+      '?current=temperature_2m,weather_code,is_day&hourly=weather_code' +
+      '&forecast_days=' + FORECAST_DAYS + '&timeformat=unixtime&timezone=auto' +
       '&latitude=' + coords.lat.toFixed(3) + '&longitude=' + coords.lon.toFixed(3);
     getJSON(url, function (data) {
       var current = data && data.current;
@@ -193,9 +223,12 @@ function fetchWeather(city, onReading, onError) {
         onError('unexpected response');
         return;
       }
+      var next = nextBadWeather(data.hourly, Math.floor(Date.now() / 1000));
       onReading({
         WEATHER_TEMP: Math.round(current.temperature_2m * 10),
-        WEATHER_CONDITION: condition(current.weather_code, current.is_day === 1)
+        WEATHER_CONDITION: condition(current.weather_code, current.is_day === 1),
+        WEATHER_NEXT_CONDITION: next ? next.condition : CONDITION.UNKNOWN,
+        WEATHER_NEXT_TIME: next ? next.time : 0
       });
     }, onError);
   }, onError);

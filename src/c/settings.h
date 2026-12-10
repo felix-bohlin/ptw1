@@ -15,11 +15,17 @@ typedef enum {
   THEME_COUNT
 } Theme;
 
+// Stored and sent as numbers, so only ever append (keep in sync with
+// src/pkjs/config.js).
 typedef enum {
   SLOT_EMPTY = 0,
   SLOT_DATE,
   SLOT_BATTERY,
-  SLOT_WEATHER,
+  SLOT_WEATHER,                  // condition icon over temperature
+  SLOT_TEMPERATURE,
+  SLOT_FORECAST,                 // next rain, snow or thunder
+  SLOT_TEMP_FORECAST,            // temperature over next bad weather
+  SLOT_TEMP_FORECAST_LINE,       // the same on one line
   SLOT_KIND_COUNT
 } SlotKind;
 
@@ -38,18 +44,20 @@ typedef struct {
   uint8_t accent_argb;
   uint8_t slots[SLOT_COUNT];
   uint8_t battery_threshold;
-  // Added in version 2. Fields are only ever appended, so older stored
-  // settings load with the new fields zeroed.
+  // Added in version 2. Fields are only ever appended; settings stored by an
+  // older version load with the newer fields at their defaults.
   uint8_t units;
   // No weather updates from weather_pause_start:00 to weather_pause_end:00.
   // Equal values mean no pause.
   uint8_t weather_pause_start;
   uint8_t weather_pause_end;
+  // Added in version 3.
+  uint8_t battery_corner;  // low-battery icon in the top right corner
 } Settings;
 
 void settings_defaults(Settings *s);
 void settings_sanitize(Settings *s);
 void settings_load(Settings *s);
 void settings_save(const Settings *s);
-bool settings_uses_slot(const Settings *s, SlotKind kind);
+bool settings_uses_weather(const Settings *s);
 bool settings_weather_paused(const Settings *s, int hour);

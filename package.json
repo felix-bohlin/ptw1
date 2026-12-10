@@ -52,7 +52,10 @@
       "WEATHER_PAUSE_END",
       "WEATHER_TEMP",
       "WEATHER_CONDITION",
-      "WEATHER_REQUEST"
+      "WEATHER_REQUEST",
+      "WEATHER_NEXT_CONDITION",
+      "WEATHER_NEXT_TIME",
+      "BATT_CORNER"
     ],
     "resources": {
       "media": []

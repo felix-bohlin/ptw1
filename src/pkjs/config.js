@@ -28,11 +28,16 @@ var ACCENTS = [
   { value: 0xEA, label: 'Light Gray' }
 ];
 
+// Values match SlotKind in src/c/settings.h.
 var SLOT_KINDS = [
   { value: 0, label: 'Empty' },
   { value: 1, label: 'Date' },
-  { value: 2, label: 'Battery warning' },
-  { value: 3, label: 'Weather' }
+  { value: 2, label: 'Battery' },
+  { value: 3, label: 'Weather icon + temp' },
+  { value: 4, label: 'Temperature' },
+  { value: 5, label: 'Next bad weather' },
+  { value: 6, label: 'Temp over bad weather' },
+  { value: 7, label: 'Temp beside bad weather' }
 ];
 
 var UNITS = [
@@ -109,7 +114,9 @@ var CSS =
   '.opt input{margin-right:6px}' +
   '.row{display:flex;justify-content:space-between;align-items:center;padding:8px 0}' +
   '.row+.row{border-top:1px solid #2a2a2a}' +
-  'select{font-size:16px;background:#2a2a2a;color:#eee;border:0;border-radius:8px;padding:6px 8px}' +
+  '.row>span:first-child{white-space:nowrap;margin-right:12px}' +
+  'select{font-size:16px;background:#2a2a2a;color:#eee;border:0;border-radius:8px;padding:6px 8px;' +
+  'min-width:0}' +
   '.sw{display:inline-block;margin:4px}' +
   '.sw input{display:none}' +
   '.sw span{display:block;width:36px;height:36px;border-radius:50%;border:3px solid transparent}' +
@@ -126,8 +133,8 @@ var SCRIPT =
   'function showPause(){document.getElementById("pausehours").style.display=val("PAUSE")?"":"none"}' +
   'document.querySelector("select[name=PAUSE]").addEventListener("change",showPause);showPause();' +
   'document.getElementById("save").addEventListener("click",function(){' +
-  'var keys=["STYLE","THEME","ACCENT","SLOT3","SLOT6","SLOT9","BATT_THRESHOLD","UNITS",' +
-  '"WEATHER_PAUSE_START","WEATHER_PAUSE_END"],out={};' +
+  'var keys=["STYLE","THEME","ACCENT","SLOT3","SLOT6","SLOT9","BATT_CORNER","BATT_THRESHOLD",' +
+  '"UNITS","WEATHER_PAUSE_START","WEATHER_PAUSE_END"],out={};' +
   'keys.forEach(function(k){var v=val(k);if(v!==undefined&&!isNaN(v))out[k]=v});' +
   'if(!val("PAUSE")){out.WEATHER_PAUSE_START=0;out.WEATHER_PAUSE_END=0}' +
   'out.CITY=document.querySelector("input[name=CITY]").value.trim();' +
@@ -165,9 +172,13 @@ function html(s, resolvedCity) {
     '<div class="row"><span>6 o\'clock</span>' + select('SLOT6', SLOT_KINDS, s.SLOT6) + '</div>' +
     '<div class="row"><span>9 o\'clock</span>' + select('SLOT9', SLOT_KINDS, s.SLOT9) + '</div>' +
     '</div>' +
-    '<h2>Battery warning</h2><div class="card">' +
-    '<div class="row"><span>Show at or below</span>' + thresholds(s.BATT_THRESHOLD) + '</div>' +
-    '<div class="note">Turns red at 10% or below.</div></div>' +
+    '<h2>Battery</h2><div class="card">' +
+    '<div class="row"><span>Low battery icon</span>' + select('BATT_CORNER', YES_NO, s.BATT_CORNER) +
+    '</div>' +
+    '<div class="row"><span>Low at or below</span>' + thresholds(s.BATT_THRESHOLD) + '</div>' +
+    '<div class="note">The icon sits in the top right corner (at half past one on a round watch) ' +
+    'and turns red at 10% or below. It hides while charging. The Battery complication always ' +
+    'shows the level.</div></div>' +
     '<h2>Weather</h2><div class="card">' +
     '<div class="row"><span>Units</span><span>' + radios('UNITS', UNITS, s.UNITS) + '</span></div>' +
     '<div class="row"><span>City</span><input type="text" name="CITY" placeholder="Phone location" value="' +
@@ -179,8 +190,11 @@ function html(s, resolvedCity) {
     '<div class="row"><span>To</span>' + hours('WEATHER_PAUSE_END', pauseEnd) + '</div>' +
     '</div>' +
     '<div class="note">Updates every 30 minutes from Open-Meteo. Leave the city empty to use your ' +
-    'phone\'s location. No updates during the pause hours; after 3 hours without one the slot ' +
-    'shows a dash.</div></div>' +
+    'phone\'s location. No updates during the pause hours; after 3 hours without one the ' +
+    'temperature shows a dash.</div>' +
+    '<div class="note">Next bad weather looks up to a week ahead for rain, snow or thunder and ' +
+    'shows the hours until it starts, or the weekday if it is a day or more away. Just the icon ' +
+    'while it is happening, and nothing when none is forecast.</div></div>' +
     '<button id="save">Save</button>' +
     '<script>' + SCRIPT + '</script></body></html>';
 }

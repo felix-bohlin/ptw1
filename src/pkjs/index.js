@@ -5,6 +5,7 @@ var weather = require('./weather');
 
 var STORAGE_KEY = 'ptw1-settings';
 
+// Slot kinds from SLOT_WEATHER up all show weather (see SlotKind in src/c/settings.h).
 var SLOT_WEATHER = 3;
 
 // Keep in sync with settings_defaults() in src/c/settings.c.
@@ -13,8 +14,9 @@ var DEFAULTS = {
   THEME: 0,
   ACCENT: 0xDB,
   SLOT3: 1,
-  SLOT6: 0,
+  SLOT6: 6,
   SLOT9: 0,
+  BATT_CORNER: 1,
   BATT_THRESHOLD: 20,
   UNITS: 0,
   WEATHER_PAUSE_START: 0,
@@ -54,8 +56,8 @@ function watchSettings(settings) {
 }
 
 function usesWeather(settings) {
-  return settings.SLOT3 === SLOT_WEATHER || settings.SLOT6 === SLOT_WEATHER ||
-    settings.SLOT9 === SLOT_WEATHER;
+  return settings.SLOT3 >= SLOT_WEATHER || settings.SLOT6 >= SLOT_WEATHER ||
+    settings.SLOT9 >= SLOT_WEATHER;
 }
 
 // Same rule as settings_weather_paused() in src/c/settings.c.
