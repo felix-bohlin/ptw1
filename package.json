@@ -1,0 +1,40 @@
+{
+  "name": "ptw1",
+  "author": "felix-bohlin",
+  "version": "1.0.0",
+  "keywords": ["pebble-app"],
+  "private": true,
+  "dependencies": {},
+  "pebble": {
+    "displayName": "PTW1",
+    "uuid": "0559d6b5-2060-44e6-9f5d-bea3ccda2e75",
+    "sdkVersion": "3",
+    "enableMultiJS": true,
+    "targetPlatforms": [
+      "emery",
+      "gabbro",
+      "basalt",
+      "chalk",
+      "diorite",
+      "flint"
+    ],
+    "watchapp": {
+      "watchface": true
+    },
+    "capabilities": [
+      "configurable"
+    ],
+    "messageKeys": [
+      "STYLE",
+      "THEME",
+      "ACCENT",
+      "SLOT3",
+      "SLOT6",
+      "SLOT9",
+      "BATT_THRESHOLD"
+    ],
+    "resources": {
+      "media": []
+    }
+  }
+}
