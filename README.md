@@ -7,6 +7,7 @@ An analog watchface for the **Pebble Time 2** and **Pebble Round 2**, built with
   wrist flick or touch) and disappears when the light goes off.
 - Three optional complication slots at 3, 6 and 9 o'clock.
 - Settings page in the Pebble phone app.
+- Shrinks to fit above Timeline Quick View instead of being covered by it.
 
 ## Settings
 

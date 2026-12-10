@@ -127,8 +127,6 @@ function html(s) {
 }
 
 module.exports = {
-  ACCENTS: ACCENTS,
-  html: html,
   url: function (settings) {
     return 'data:text/html;charset=utf-8,' + encodeURIComponent(html(settings));
   }

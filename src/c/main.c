@@ -1,13 +1,28 @@
 // PTW1 - an analog watchface for Pebble Time 2 and Pebble Round 2.
 //
-// Layout: tick marks around the edge, hour and minute hands, a hub ring, and
-// three optional complication slots at 3, 6 and 9 o'clock. A thin second hand
+// Tick marks around the edge, hour and minute hands, a hub ring, and three
+// optional complication slots at 3, 6 and 9 o'clock. A thin second hand
 // appears only while the backlight is on (on platforms that report it).
+//
+// The face is laid out in the layer's unobstructed bounds, so it shrinks to
+// fit above Timeline Quick View instead of being covered by it.
 
 #include <pebble.h>
 #include <locale.h>
 
 #include "settings.h"
+
+// Platforms frozen before SDK revision 95 have no backlight events.
+#if !defined(PBL_PLATFORM_APLITE) && !defined(PBL_PLATFORM_BASALT) && \
+    !defined(PBL_PLATFORM_CHALK) && !defined(PBL_PLATFORM_DIORITE)
+#define HAS_BACKLIGHT_SERVICE 1
+#endif
+
+// Design sizes below are for a face 200 px across; they scale with the face.
+#define DESIGN_UNIT 200
+// Screens at least this size use the larger slot fonts (Pebble Round 2).
+#define LARGE_SCREEN_UNIT 240
+#define BATTERY_CRITICAL_PERCENT 10
 
 // ---------------------------------------------------------------------------
 // State
@@ -19,14 +34,14 @@ static Settings s_settings;
 static struct tm s_now;
 static bool s_show_seconds;
 static BatteryChargeState s_battery;
+static bool s_large_screen;
 
 static char s_weekday[16];
 static char s_day[4];
 static char s_battery_text[8];
 
 // ---------------------------------------------------------------------------
-// Style geometry. Values are for a 200 px wide face and get scaled to the
-// screen (see scale()).
+// Styles
 
 typedef struct {
   int16_t tick_len;
@@ -49,20 +64,31 @@ static const StyleSpec STYLE_SPECS[STYLE_COUNT] = {
   [STYLE_MINIMAL] = {
     .tick_len = 12, .tick_w = 3, .all_ticks = false,
     .hour_w = 6, .minute_w = 5, .stem_w = 2,
-    .hour_hollow = false, .hollow_w = 0, .second_w = 1,
+    .hour_hollow = false, .second_w = 1,
   },
   [STYLE_BOLD] = {
     .tick_len = 20, .tick_w = 8, .all_ticks = true,
     .hour_w = 15, .minute_w = 13, .stem_w = 5,
-    .hour_hollow = false, .hollow_w = 0, .second_w = 3,
+    .hour_hollow = false, .second_w = 3,
   },
 };
 
-static int16_t s_unit;  // shortest screen side, used for scaling
+// Where and how big the face is drawn in this frame.
+typedef struct {
+  GRect bounds;          // unobstructed area of the screen
+  GPoint center;
+  int16_t unit;          // shortest side of bounds
+  const StyleSpec *style;
+} Face;
 
-static int16_t scale(int16_t v) {
-  int32_t r = (int32_t)v * s_unit / 200;
+static int16_t px(const Face *f, int16_t design_px) {
+  int32_t r = (int32_t)design_px * f->unit / DESIGN_UNIT;
   return (int16_t)(r < 1 ? 1 : r);
+}
+
+// Length of the minute hand: reaches to just inside the ticks.
+static int32_t minute_length(const Face *f) {
+  return f->unit / 2 - px(f, 6) - px(f, f->style->tick_len) - px(f, 8);
 }
 
 // ---------------------------------------------------------------------------
@@ -77,18 +103,11 @@ static GColor color_fg(void) {
 }
 
 static GColor color_accent(void) {
-#if defined(PBL_COLOR)
-  return (GColor){ .argb = s_settings.accent_argb };
-#else
-  return color_fg();
-#endif
+  return PBL_IF_COLOR_ELSE(((GColor){ .argb = s_settings.accent_argb }), color_fg());
 }
 
-static GColor color_second(void) {
-  return PBL_IF_COLOR_ELSE(GColorRed, color_fg());
-}
-
-static GColor color_battery_low(void) {
+// Second hand and critical battery.
+static GColor color_alert(void) {
   return PBL_IF_COLOR_ELSE(GColorRed, color_fg());
 }
 
@@ -106,15 +125,16 @@ static GPoint along(GPoint c, int32_t dx, int32_t dy, int32_t dist) {
                 c.y + (int16_t)(dy * dist / TRIG_MAX_RATIO));
 }
 
-// Distance from the center to the edge of the tick ring in this direction:
-// a rectangle on rectangular screens, a circle on round ones.
-static int32_t edge_distance(GRect b, int32_t dx, int32_t dy, int16_t margin) {
+// Distance from the center to the outer end of a tick in this direction: the
+// edge of the face's rectangle, or of its circle on round screens.
+static int32_t edge_distance(const Face *f, int32_t dx, int32_t dy, int16_t margin) {
 #if defined(PBL_ROUND)
-  (void)dx; (void)dy;
-  return b.size.w / 2 - margin;
+  (void)dx;
+  (void)dy;
+  return f->unit / 2 - margin;
 #else
-  int32_t hx = b.size.w / 2 - margin;
-  int32_t hy = b.size.h / 2 - margin;
+  int32_t hx = f->bounds.size.w / 2 - margin;
+  int32_t hy = f->bounds.size.h / 2 - margin;
   int32_t adx = dx < 0 ? -dx : dx;
   int32_t ady = dy < 0 ? -dy : dy;
   int32_t tx = adx ? hx * TRIG_MAX_RATIO / adx : INT32_MAX;
@@ -123,198 +143,210 @@ static int32_t edge_distance(GRect b, int32_t dx, int32_t dy, int16_t margin) {
 #endif
 }
 
-static void draw_segment(GContext *ctx, GPoint c, int32_t dx, int32_t dy,
-                         int32_t from, int32_t to, int16_t width, GColor color) {
+// A line from `from` to `to` pixels out from the center along a direction.
+static void draw_ray(GContext *ctx, GPoint c, int32_t dx, int32_t dy,
+                     int32_t from, int32_t to, int16_t width, GColor color) {
   graphics_context_set_stroke_color(ctx, color);
   graphics_context_set_stroke_width(ctx, width);
   graphics_draw_line(ctx, along(c, dx, dy, from), along(c, dx, dy, to));
 }
 
 // ---------------------------------------------------------------------------
-// Face parts
+// Ticks and hands
 
-static void draw_ticks(GContext *ctx, GRect b, GPoint c, const StyleSpec *st) {
-  int16_t margin = scale(6) + scale(st->tick_w) / 2;
-  int16_t len = scale(st->tick_len);
+static void draw_ticks(GContext *ctx, const Face *f) {
+  const StyleSpec *st = f->style;
+  int16_t width = px(f, st->tick_w);
+  int16_t margin = px(f, 6) + width / 2;
+  int16_t len = px(f, st->tick_len);
   for (int i = 0; i < 12; i++) {
     if (!st->all_ticks && i % 3 != 0) {
       continue;
     }
     int32_t dx, dy;
     direction(TRIG_MAX_ANGLE * i / 12, &dx, &dy);
-    int32_t outer = edge_distance(b, dx, dy, margin);
-    draw_segment(ctx, c, dx, dy, outer - len, outer, scale(st->tick_w), color_fg());
+    int32_t outer = edge_distance(f, dx, dy, margin);
+    draw_ray(ctx, f->center, dx, dy, outer - len, outer, width, color_fg());
   }
 }
 
-// Length of the minute hand: reaches to just inside the ticks.
-static int32_t minute_length(GRect b, const StyleSpec *st) {
-  int16_t r = s_unit / 2;
-  return r - scale(6) - scale(st->tick_len) - scale(8);
-}
-
-static void draw_hands(GContext *ctx, GRect b, GPoint c, const StyleSpec *st) {
-  int32_t min_len = minute_length(b, st);
-  int32_t hour_len = min_len * 66 / 100;
-  int32_t stem_end = scale(14);
-
-  // Hour hand.
-  int32_t hour_angle = TRIG_MAX_ANGLE * ((s_now.tm_hour % 12) * 60 + s_now.tm_min) / (12 * 60);
+// A hand with a thin stem from the hub, then a thick body out to `length`.
+// A hollow hand has a background-colored slot down the middle of its body.
+static void draw_hand(GContext *ctx, const Face *f, int32_t angle, int32_t length,
+                      int16_t body_w, bool hollow, GColor color) {
   int32_t dx, dy;
-  direction(hour_angle, &dx, &dy);
-  draw_segment(ctx, c, dx, dy, 0, stem_end, scale(st->stem_w), color_fg());
-  draw_segment(ctx, c, dx, dy, stem_end, hour_len, scale(st->hour_w), color_fg());
-  if (st->hour_hollow) {
-    int32_t inset = scale(st->hour_w) / 2 + 1;
-    draw_segment(ctx, c, dx, dy, stem_end + inset, hour_len - inset,
-                 scale(st->hollow_w), color_bg());
+  direction(angle, &dx, &dy);
+  int32_t stem_end = px(f, 14);
+  draw_ray(ctx, f->center, dx, dy, 0, stem_end, px(f, f->style->stem_w), color);
+  draw_ray(ctx, f->center, dx, dy, stem_end, length, px(f, body_w), color);
+
+  if (hollow) {
+    int32_t inset = px(f, body_w) / 2 + 1;
+    draw_ray(ctx, f->center, dx, dy, stem_end + inset, length - inset,
+             px(f, f->style->hollow_w), color_bg());
   }
+}
 
-  // Minute hand.
+static void draw_hands(GContext *ctx, const Face *f) {
+  const StyleSpec *st = f->style;
+  int32_t minute_len = minute_length(f);
+
+  int32_t hour_angle =
+      TRIG_MAX_ANGLE * ((s_now.tm_hour % 12) * 60 + s_now.tm_min) / (12 * 60);
+  draw_hand(ctx, f, hour_angle, minute_len * 66 / 100, st->hour_w, st->hour_hollow,
+            color_fg());
+
   int32_t minute_angle = TRIG_MAX_ANGLE * (s_now.tm_min * 60 + s_now.tm_sec) / 3600;
-  direction(minute_angle, &dx, &dy);
-  draw_segment(ctx, c, dx, dy, 0, stem_end, scale(st->stem_w), color_accent());
-  draw_segment(ctx, c, dx, dy, stem_end, min_len, scale(st->minute_w), color_accent());
+  draw_hand(ctx, f, minute_angle, minute_len, st->minute_w, false, color_accent());
 
-  // Second hand, only while the backlight is on.
   if (s_show_seconds) {
-    int32_t second_angle = TRIG_MAX_ANGLE * s_now.tm_sec / 60;
-    direction(second_angle, &dx, &dy);
-    draw_segment(ctx, c, dx, dy, -scale(16), min_len + scale(4),
-                 scale(st->second_w), color_second());
+    int32_t dx, dy;
+    direction(TRIG_MAX_ANGLE * s_now.tm_sec / 60, &dx, &dy);
+    draw_ray(ctx, f->center, dx, dy, -px(f, 16), minute_len + px(f, 4),
+             px(f, st->second_w), color_alert());
   }
 
   // Hub ring.
-  int16_t hub = scale(5);
+  int16_t hub = px(f, 5);
   graphics_context_set_fill_color(ctx, color_bg());
-  graphics_fill_circle(ctx, c, hub);
+  graphics_fill_circle(ctx, f->center, hub);
   graphics_context_set_stroke_color(ctx, color_fg());
-  graphics_context_set_stroke_width(ctx, scale(2));
-  graphics_draw_circle(ctx, c, hub);
+  graphics_context_set_stroke_width(ctx, px(f, 2));
+  graphics_draw_circle(ctx, f->center, hub);
 }
 
 // ---------------------------------------------------------------------------
 // Complication slots
 
-static GFont slot_font_bold(void) {
-  return fonts_get_system_font(s_unit >= 240 ? FONT_KEY_GOTHIC_24_BOLD : FONT_KEY_GOTHIC_18_BOLD);
+// Font sizes follow the screen, not the face, so text doesn't jump in size
+// while Quick View slides in.
+static GFont font(const char *small_key, const char *large_key) {
+  return fonts_get_system_font(s_large_screen ? large_key : small_key);
 }
 
-static GFont slot_font(void) {
-  return fonts_get_system_font(s_unit >= 240 ? FONT_KEY_GOTHIC_24 : FONT_KEY_GOTHIC_18);
+static int16_t line_height(void) {
+  return s_large_screen ? 24 : 18;
 }
 
-static GFont slot_font_small(void) {
-  return fonts_get_system_font(s_unit >= 240 ? FONT_KEY_GOTHIC_18 : FONT_KEY_GOTHIC_14);
-}
-
-static void draw_text_centered(GContext *ctx, const char *text, GFont font,
-                               GColor color, GPoint center_top, int16_t w) {
+static void draw_text_centered(GContext *ctx, const char *text, GFont text_font,
+                               GColor color, int16_t center_x, int16_t top, int16_t width) {
   graphics_context_set_text_color(ctx, color);
-  graphics_draw_text(ctx, text, font, GRect(center_top.x - w / 2, center_top.y, w, 40),
+  graphics_draw_text(ctx, text, text_font, GRect(center_x - width / 2, top, width, 2 * line_height()),
                      GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, NULL);
 }
 
-static void draw_date(GContext *ctx, GPoint center) {
-  int16_t line = s_unit >= 240 ? 24 : 18;
-  int16_t w = scale(56);
+static void draw_date(GContext *ctx, const Face *f, GPoint center) {
+  int16_t line = line_height();
   // Gothic glyphs sit a few pixels below the top of their box; nudge up.
   int16_t top = center.y - line - line / 4;
-  draw_text_centered(ctx, s_weekday, slot_font_bold(), color_accent(), GPoint(center.x, top), w);
-  draw_text_centered(ctx, s_day, slot_font(), color_fg(), GPoint(center.x, top + line), w);
+  int16_t width = px(f, 56);
+  draw_text_centered(ctx, s_weekday, font(FONT_KEY_GOTHIC_18_BOLD, FONT_KEY_GOTHIC_24_BOLD),
+                     color_accent(), center.x, top, width);
+  draw_text_centered(ctx, s_day, font(FONT_KEY_GOTHIC_18, FONT_KEY_GOTHIC_24),
+                     color_fg(), center.x, top + line, width);
 }
 
-static bool battery_visible(void) {
-  return s_battery.charge_percent <= s_settings.battery_threshold;
-}
-
-static void draw_battery(GContext *ctx, GPoint center) {
-  if (!battery_visible()) {
+// Battery icon above center, percentage below. Shown only at or below the
+// threshold.
+static void draw_battery(GContext *ctx, const Face *f, GPoint center) {
+  int percent = s_battery.charge_percent;
+  if (percent > s_settings.battery_threshold) {
     return;
   }
-  GColor color = s_battery.charge_percent <= 10 ? color_battery_low() : color_accent();
-  int16_t bw = scale(24), bh = scale(12), nub_w = scale(3), nub_h = scale(6);
-  int16_t pad = scale(2) < 2 ? 2 : scale(2);
-  GRect body = GRect(center.x - (bw + nub_w) / 2, center.y - bh - scale(2), bw, bh);
+  GColor color = percent <= BATTERY_CRITICAL_PERCENT ? color_alert() : color_accent();
 
+  int16_t body_w = px(f, 24), body_h = px(f, 12);
+  int16_t nub_w = px(f, 3), nub_h = px(f, 6);
+  int16_t gap = px(f, 2);
+  GRect body = GRect(center.x - (body_w + nub_w) / 2, center.y - body_h - gap, body_w, body_h);
+
+  // Outline, two pixels thick.
   graphics_context_set_stroke_color(ctx, color);
   graphics_context_set_stroke_width(ctx, 1);
   graphics_draw_round_rect(ctx, body, 2);
   graphics_draw_round_rect(ctx, grect_inset(body, GEdgeInsets(1)), 1);
+
+  // Terminal nub and charge level.
   graphics_context_set_fill_color(ctx, color);
-  graphics_fill_rect(ctx, GRect(body.origin.x + bw, center.y - bh / 2 - nub_h / 2 - scale(2),
+  graphics_fill_rect(ctx, GRect(body.origin.x + body_w, body.origin.y + (body_h - nub_h) / 2,
                                 nub_w, nub_h), 1, GCornersRight);
-  int16_t inner_w = bw - 2 * pad - 2;
-  int16_t fill_w = inner_w * s_battery.charge_percent / 100;
-  if (fill_w < 1) {
-    fill_w = 1;
+  GRect level = grect_inset(body, GEdgeInsets(3));  // inside the outline, 1 px gap
+  level.size.w = level.size.w * percent / 100;
+  if (level.size.w < 1) {
+    level.size.w = 1;
   }
-  graphics_fill_rect(ctx, GRect(body.origin.x + pad + 1, body.origin.y + pad + 1,
-                                fill_w, bh - 2 * pad - 2), 0, GCornerNone);
+  graphics_fill_rect(ctx, level, 0, GCornerNone);
 
-  int16_t text_top = center.y - scale(2);
-  draw_text_centered(ctx, s_battery_text, slot_font_small(), color, GPoint(center.x, text_top),
-                     scale(56));
+  draw_text_centered(ctx, s_battery_text, font(FONT_KEY_GOTHIC_14, FONT_KEY_GOTHIC_18),
+                     color, center.x, center.y - gap, px(f, 56));
 }
 
-static void draw_slot(GContext *ctx, SlotKind kind, GPoint center) {
+static void draw_slot(GContext *ctx, const Face *f, SlotKind kind, GPoint center) {
   switch (kind) {
-    case SLOT_DATE:    draw_date(ctx, center); break;
-    case SLOT_BATTERY: draw_battery(ctx, center); break;
-    default: break;
+    case SLOT_DATE:
+      draw_date(ctx, f, center);
+      break;
+    case SLOT_BATTERY:
+      draw_battery(ctx, f, center);
+      break;
+    case SLOT_EMPTY:
+    default:
+      break;
   }
 }
 
-static void draw_slots(GContext *ctx, GRect b, GPoint c, const StyleSpec *st) {
-  int32_t d = minute_length(b, st) * 68 / 100;
-  draw_slot(ctx, s_settings.slots[SLOT_3], GPoint(c.x + d, c.y));
-  draw_slot(ctx, s_settings.slots[SLOT_6], GPoint(c.x, c.y + d));
-  draw_slot(ctx, s_settings.slots[SLOT_9], GPoint(c.x - d, c.y));
+static void draw_slots(GContext *ctx, const Face *f) {
+  int16_t d = minute_length(f) * 68 / 100;
+  GPoint c = f->center;
+  draw_slot(ctx, f, s_settings.slots[SLOT_3], GPoint(c.x + d, c.y));
+  draw_slot(ctx, f, s_settings.slots[SLOT_6], GPoint(c.x, c.y + d));
+  draw_slot(ctx, f, s_settings.slots[SLOT_9], GPoint(c.x - d, c.y));
 }
 
 static void canvas_update(Layer *layer, GContext *ctx) {
-  GRect b = layer_get_bounds(layer);
-  GPoint c = grect_center_point(&b);
-  const StyleSpec *st = &STYLE_SPECS[s_settings.style];
+  GRect full = layer_get_bounds(layer);
+  Face face = {
+    .bounds = layer_get_unobstructed_bounds(layer),
+    .style = &STYLE_SPECS[s_settings.style],
+  };
+  face.center = grect_center_point(&face.bounds);
+  face.unit = face.bounds.size.w < face.bounds.size.h ? face.bounds.size.w : face.bounds.size.h;
 
   graphics_context_set_antialiased(ctx, true);
   graphics_context_set_fill_color(ctx, color_bg());
-  graphics_fill_rect(ctx, b, 0, GCornerNone);
+  graphics_fill_rect(ctx, full, 0, GCornerNone);
 
-  draw_ticks(ctx, b, c, st);
-  draw_slots(ctx, b, c, st);
-  draw_hands(ctx, b, c, st);
+  draw_ticks(ctx, &face);
+  draw_slots(ctx, &face);
+  draw_hands(ctx, &face);
 }
 
 // ---------------------------------------------------------------------------
-// Data
+// Time, battery and backlight
 
 // Uppercase ASCII and Latin-1 letters (e.g. "Mån" -> "MÅN") in place.
 static void utf8_upper(char *s) {
   for (unsigned char *p = (unsigned char *)s; *p; p++) {
     if (*p >= 'a' && *p <= 'z') {
-      *p -= 32;
+      *p -= 'a' - 'A';
     } else if (*p == 0xC3 && p[1] >= 0xA0 && p[1] <= 0xBE && p[1] != 0xB7) {
-      p[1] -= 0x20;
+      p[1] -= 0x20;  // à..þ -> À..Þ, skipping ÷
       p++;
     }
   }
 }
 
 static void update_date_text(void) {
-  setlocale(LC_TIME, "");  // follow the watch's language
+  // Re-read each time: the watch's language can change while the face runs.
+  setlocale(LC_TIME, "");
   strftime(s_weekday, sizeof(s_weekday), "%a", &s_now);
   utf8_upper(s_weekday);
   snprintf(s_day, sizeof(s_day), "%d", s_now.tm_mday);
 }
 
-static void update_battery_text(void) {
-  snprintf(s_battery_text, sizeof(s_battery_text), "%d%%", s_battery.charge_percent);
-}
-
 static void tick_handler(struct tm *tick_time, TimeUnits changed) {
   s_now = *tick_time;
-  if (changed & (MINUTE_UNIT | HOUR_UNIT | DAY_UNIT)) {
+  if (changed & MINUTE_UNIT) {
     update_date_text();
   }
   layer_mark_dirty(s_canvas);
@@ -332,14 +364,9 @@ static void refresh_time(void) {
 
 static void battery_handler(BatteryChargeState state) {
   s_battery = state;
-  update_battery_text();
+  snprintf(s_battery_text, sizeof(s_battery_text), "%d%%", state.charge_percent);
   layer_mark_dirty(s_canvas);
 }
-
-#if !defined(PBL_PLATFORM_APLITE) && !defined(PBL_PLATFORM_BASALT) && \
-    !defined(PBL_PLATFORM_CHALK) && !defined(PBL_PLATFORM_DIORITE)
-#define HAS_BACKLIGHT_SERVICE 1
-#endif
 
 #if defined(HAS_BACKLIGHT_SERVICE)
 static void backlight_handler(bool on) {
@@ -348,41 +375,42 @@ static void backlight_handler(bool on) {
   }
   s_show_seconds = on;
   subscribe_ticks();
-  refresh_time();
+  refresh_time();  // the next tick could be up to a minute away
   layer_mark_dirty(s_canvas);
 }
 #endif
 
-static void settings_changed(void) {
-  settings_save(&s_settings);
+static void unobstructed_change(AnimationProgress progress, void *context) {
   layer_mark_dirty(s_canvas);
 }
 
+// ---------------------------------------------------------------------------
+// Settings from the phone
+
+typedef struct {
+  uint32_t key;
+  uint8_t *field;
+} SettingField;
+
 static void inbox_received(DictionaryIterator *iter, void *context) {
-  Tuple *t;
-  if ((t = dict_find(iter, MESSAGE_KEY_STYLE))) {
-    s_settings.style = (uint8_t)t->value->int32;
-  }
-  if ((t = dict_find(iter, MESSAGE_KEY_THEME))) {
-    s_settings.theme = (uint8_t)t->value->int32;
-  }
-  if ((t = dict_find(iter, MESSAGE_KEY_ACCENT))) {
-    s_settings.accent_argb = (uint8_t)t->value->int32;
-  }
-  if ((t = dict_find(iter, MESSAGE_KEY_SLOT3))) {
-    s_settings.slots[SLOT_3] = (uint8_t)t->value->int32;
-  }
-  if ((t = dict_find(iter, MESSAGE_KEY_SLOT6))) {
-    s_settings.slots[SLOT_6] = (uint8_t)t->value->int32;
-  }
-  if ((t = dict_find(iter, MESSAGE_KEY_SLOT9))) {
-    s_settings.slots[SLOT_9] = (uint8_t)t->value->int32;
-  }
-  if ((t = dict_find(iter, MESSAGE_KEY_BATT_THRESHOLD))) {
-    s_settings.battery_threshold = (uint8_t)t->value->int32;
+  const SettingField fields[] = {
+    { MESSAGE_KEY_STYLE, &s_settings.style },
+    { MESSAGE_KEY_THEME, &s_settings.theme },
+    { MESSAGE_KEY_ACCENT, &s_settings.accent_argb },
+    { MESSAGE_KEY_SLOT3, &s_settings.slots[SLOT_3] },
+    { MESSAGE_KEY_SLOT6, &s_settings.slots[SLOT_6] },
+    { MESSAGE_KEY_SLOT9, &s_settings.slots[SLOT_9] },
+    { MESSAGE_KEY_BATT_THRESHOLD, &s_settings.battery_threshold },
+  };
+  for (size_t i = 0; i < ARRAY_LENGTH(fields); i++) {
+    Tuple *t = dict_find(iter, fields[i].key);
+    if (t) {
+      *fields[i].field = (uint8_t)t->value->int32;
+    }
   }
   settings_sanitize(&s_settings);
-  settings_changed();
+  settings_save(&s_settings);
+  layer_mark_dirty(s_canvas);
 }
 
 // ---------------------------------------------------------------------------
@@ -390,9 +418,11 @@ static void inbox_received(DictionaryIterator *iter, void *context) {
 
 static void window_load(Window *window) {
   Layer *root = window_get_root_layer(window);
-  GRect b = layer_get_bounds(root);
-  s_unit = b.size.w < b.size.h ? b.size.w : b.size.h;
-  s_canvas = layer_create(b);
+  GRect bounds = layer_get_bounds(root);
+  int16_t unit = bounds.size.w < bounds.size.h ? bounds.size.w : bounds.size.h;
+  s_large_screen = unit >= LARGE_SCREEN_UNIT;
+
+  s_canvas = layer_create(bounds);
   layer_set_update_proc(s_canvas, canvas_update);
   layer_add_child(root, s_canvas);
 }
@@ -403,6 +433,7 @@ static void window_unload(Window *window) {
 
 static void init(void) {
   settings_load(&s_settings);
+  refresh_time();
 
   s_window = window_create();
   window_set_window_handlers(s_window, (WindowHandlers){
@@ -411,17 +442,20 @@ static void init(void) {
   });
   window_stack_push(s_window, false);
 
-  refresh_time();
-  s_battery = battery_state_service_peek();
-  update_battery_text();
+  battery_handler(battery_state_service_peek());
+  battery_state_service_subscribe(battery_handler);
 
 #if defined(HAS_BACKLIGHT_SERVICE)
   s_show_seconds = light_is_on();
   backlight_service_subscribe(backlight_handler);
 #endif
   subscribe_ticks();
-  battery_state_service_subscribe(battery_handler);
 
+  unobstructed_area_service_subscribe((UnobstructedAreaHandlers){
+    .change = unobstructed_change,
+  }, NULL);
+
+  // Settings arrive as one message of seven small integers.
   app_message_register_inbox_received(inbox_received);
   app_message_open(128, 16);
 }
@@ -429,6 +463,7 @@ static void init(void) {
 static void deinit(void) {
   tick_timer_service_unsubscribe();
   battery_state_service_unsubscribe();
+  unobstructed_area_service_unsubscribe();
 #if defined(HAS_BACKLIGHT_SERVICE)
   backlight_service_unsubscribe();
 #endif
