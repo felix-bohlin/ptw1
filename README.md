@@ -2,7 +2,8 @@
 
 An analog watchface for the **Pebble Time 2** and **Pebble Round 2**, built with the Pebble SDK 4.
 
-- Tick marks around the edge, a hollow hour hand, an accent-colored minute hand and a hub ring.
+- Tick marks around the edge (optionally with small minute ticks between them), a hollow hour
+  hand, an accent-colored minute hand and a hub ring.
   Both hands start as a thin stem from the hub, and the minute hand reaches almost to the ticks.
 - A thin red second hand that appears **only while the backlight is on** (any cause: button,
   wrist flick or touch) and disappears when the light goes off.
@@ -17,6 +18,7 @@ An analog watchface for the **Pebble Time 2** and **Pebble Round 2**, built with
 | Setting | Options | Default |
 | --- | --- | --- |
 | Look | Classic, Minimal, Bold | Classic |
+| Minute ticks | Yes, No | No |
 | Accent color | 12 colors from the Pebble palette | Picton Blue |
 | Background | Dark, Light | Dark |
 | 3 / 6 / 9 o'clock slot | Empty, Date, Battery, Weather icon + temp, Temperature, Next bad weather, Temp over bad weather, Temp beside bad weather | Date / Temp over bad weather / Empty |

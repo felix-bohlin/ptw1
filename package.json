@@ -55,7 +55,8 @@
       "WEATHER_REQUEST",
       "WEATHER_NEXT_CONDITION",
       "WEATHER_NEXT_TIME",
-      "BATT_CORNER"
+      "BATT_CORNER",
+      "MINUTE_TICKS"
     ],
     "resources": {
       "media": []

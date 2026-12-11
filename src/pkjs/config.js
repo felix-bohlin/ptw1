@@ -133,7 +133,7 @@ var SCRIPT =
   'function showPause(){document.getElementById("pausehours").style.display=val("PAUSE")?"":"none"}' +
   'document.querySelector("select[name=PAUSE]").addEventListener("change",showPause);showPause();' +
   'document.getElementById("save").addEventListener("click",function(){' +
-  'var keys=["STYLE","THEME","ACCENT","SLOT3","SLOT6","SLOT9","BATT_CORNER","BATT_THRESHOLD",' +
+  'var keys=["STYLE","THEME","ACCENT","MINUTE_TICKS","SLOT3","SLOT6","SLOT9","BATT_CORNER","BATT_THRESHOLD",' +
   '"UNITS","WEATHER_PAUSE_START","WEATHER_PAUSE_END"],out={};' +
   'keys.forEach(function(k){var v=val(k);if(v!==undefined&&!isNaN(v))out[k]=v});' +
   'if(!val("PAUSE")){out.WEATHER_PAUSE_START=0;out.WEATHER_PAUSE_END=0}' +
@@ -163,7 +163,9 @@ function html(s, resolvedCity) {
     '<meta name="viewport" content="width=device-width,initial-scale=1">' +
     '<title>PTW1 settings</title><style>' + CSS + '</style></head><body>' +
     '<h1>PTW1</h1>' +
-    '<h2>Look</h2><div class="card">' + radios('STYLE', STYLES, s.STYLE) + '</div>' +
+    '<h2>Look</h2><div class="card">' + radios('STYLE', STYLES, s.STYLE) +
+    '<div class="row"><span>Minute ticks</span>' + select('MINUTE_TICKS', YES_NO, s.MINUTE_TICKS) +
+    '</div></div>' +
     '<h2>Accent color</h2><div class="card">' + swatches(s.ACCENT) +
     '<div class="note">Used for the minute hand and the weekday.</div></div>' +
     '<h2>Background</h2><div class="card">' + radios('THEME', THEMES, s.THEME) + '</div>' +

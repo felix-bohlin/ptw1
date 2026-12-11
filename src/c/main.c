@@ -61,6 +61,8 @@ typedef struct {
   int16_t tick_len;
   int16_t tick_w;
   bool all_ticks;      // 12 ticks, or only 12/3/6/9
+  int16_t minor_len;   // minute ticks, when turned on
+  int16_t minor_w;
   int16_t hour_w;
   int16_t minute_w;
   int16_t stem_w;      // thin part of the hands near the hub
@@ -71,17 +73,17 @@ typedef struct {
 
 static const StyleSpec STYLE_SPECS[STYLE_COUNT] = {
   [STYLE_CLASSIC] = {
-    .tick_len = 16, .tick_w = 5, .all_ticks = true,
+    .tick_len = 16, .tick_w = 5, .all_ticks = true, .minor_len = 6, .minor_w = 1,
     .hour_w = 11, .minute_w = 9, .stem_w = 2,
     .hour_hollow = true, .hollow_w = 3, .second_w = 2,
   },
   [STYLE_MINIMAL] = {
-    .tick_len = 12, .tick_w = 3, .all_ticks = false,
+    .tick_len = 12, .tick_w = 3, .all_ticks = false, .minor_len = 5, .minor_w = 1,
     .hour_w = 6, .minute_w = 5, .stem_w = 2,
     .hour_hollow = false, .second_w = 1,
   },
   [STYLE_BOLD] = {
-    .tick_len = 20, .tick_w = 8, .all_ticks = true,
+    .tick_len = 20, .tick_w = 8, .all_ticks = true, .minor_len = 7, .minor_w = 2,
     .hour_w = 15, .minute_w = 13, .stem_w = 3,
     .hour_hollow = false, .second_w = 3,
   },
@@ -169,24 +171,42 @@ static void draw_ray(GContext *ctx, GPoint c, int32_t dx, int32_t dy,
 // ---------------------------------------------------------------------------
 // Ticks and hands
 
-// Outer end of the tick line in this direction (its round cap reaches half
-// the tick's width further).
+// Outer end of a tick line `width` wide in this direction: its round cap ends
+// the same distance from the edge for every tick.
+static int32_t tick_end(const Face *f, int32_t dx, int32_t dy, int16_t width) {
+  return edge_distance(f, dx, dy, px(f, 6) + width / 2);
+}
+
 static int32_t tick_outer(const Face *f, int32_t dx, int32_t dy) {
-  return edge_distance(f, dx, dy, px(f, 6) + px(f, f->style->tick_w) / 2);
+  return tick_end(f, dx, dy, px(f, f->style->tick_w));
+}
+
+static bool has_hour_tick(const StyleSpec *st, int hour) {
+  return st->all_ticks || hour % 3 == 0;
+}
+
+static void draw_tick(GContext *ctx, const Face *f, int32_t angle, int16_t len, int16_t width) {
+  int32_t dx, dy;
+  direction(angle, &dx, &dy);
+  int32_t outer = tick_end(f, dx, dy, width);
+  draw_ray(ctx, f->center, dx, dy, outer - len, outer, width, color_fg());
 }
 
 static void draw_ticks(GContext *ctx, const Face *f) {
   const StyleSpec *st = f->style;
-  int16_t width = px(f, st->tick_w);
-  int16_t len = px(f, st->tick_len);
-  for (int i = 0; i < 12; i++) {
-    if (!st->all_ticks && i % 3 != 0) {
+  for (int hour = 0; hour < 12; hour++) {
+    if (has_hour_tick(st, hour)) {
+      draw_tick(ctx, f, TRIG_MAX_ANGLE * hour / 12, px(f, st->tick_len), px(f, st->tick_w));
+    }
+  }
+  if (!s_settings.minute_ticks) {
+    return;
+  }
+  for (int minute = 0; minute < 60; minute++) {
+    if (minute % 5 == 0 && has_hour_tick(st, minute / 5)) {
       continue;
     }
-    int32_t dx, dy;
-    direction(TRIG_MAX_ANGLE * i / 12, &dx, &dy);
-    int32_t outer = tick_outer(f, dx, dy);
-    draw_ray(ctx, f->center, dx, dy, outer - len, outer, width, color_fg());
+    draw_tick(ctx, f, TRIG_MAX_ANGLE * minute / 60, px(f, st->minor_len), px(f, st->minor_w));
   }
 }
 
@@ -332,12 +352,14 @@ static void draw_battery_corner(GContext *ctx, const Face *f) {
       percent > s_settings.battery_threshold) {
     return;
   }
+  // Clear of the minute ticks when they are shown.
+  int16_t inset = s_settings.minute_ticks ? px(f, f->style->minor_len + 2) : 0;
 #if defined(PBL_ROUND)
   int32_t dx, dy;
   direction(TRIG_MAX_ANGLE / 8, &dx, &dy);
-  GPoint anchor = along(f->center, dx, dy, f->unit / 2 - px(f, 22));
+  GPoint anchor = along(f->center, dx, dy, f->unit / 2 - px(f, 22) - inset);
 #else
-  int16_t margin = px(f, 8);
+  int16_t margin = px(f, 8) + inset;
   GPoint anchor = GPoint(f->bounds.origin.x + f->bounds.size.w - margin - px(f, 12),
                          f->bounds.origin.y + margin + px(f, 6));
 #endif
@@ -714,6 +736,7 @@ static bool receive_settings(DictionaryIterator *iter) {
     { MESSAGE_KEY_WEATHER_PAUSE_START, &s_settings.weather_pause_start },
     { MESSAGE_KEY_WEATHER_PAUSE_END, &s_settings.weather_pause_end },
     { MESSAGE_KEY_BATT_CORNER, &s_settings.battery_corner },
+    { MESSAGE_KEY_MINUTE_TICKS, &s_settings.minute_ticks },
   };
   bool found = false;
   for (size_t i = 0; i < ARRAY_LENGTH(fields); i++) {

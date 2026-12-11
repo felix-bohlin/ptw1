@@ -1,13 +1,14 @@
 #include "settings.h"
 
 #define SETTINGS_PERSIST_KEY 1
-#define SETTINGS_VERSION 3
+#define SETTINGS_VERSION 4
 
 // Size of the struct each version stored; fields after that keep their defaults.
 static const size_t VERSION_SIZE[SETTINGS_VERSION + 1] = {
   [1] = offsetof(Settings, units),
   [2] = offsetof(Settings, battery_corner),
-  [3] = sizeof(Settings),
+  [3] = offsetof(Settings, minute_ticks),
+  [4] = sizeof(Settings),
 };
 
 #define BATTERY_THRESHOLD_MIN 5
@@ -25,6 +26,7 @@ void settings_defaults(Settings *s) {
     .weather_pause_start = 0,
     .weather_pause_end = 0,
     .battery_corner = 1,
+    .minute_ticks = 0,
   };
 }
 
@@ -54,6 +56,7 @@ void settings_sanitize(Settings *s) {
     s->weather_pause_end = d.weather_pause_end;
   }
   s->battery_corner = s->battery_corner ? 1 : 0;
+  s->minute_ticks = s->minute_ticks ? 1 : 0;
   if (s->battery_threshold < BATTERY_THRESHOLD_MIN) {
     s->battery_threshold = BATTERY_THRESHOLD_MIN;
   } else if (s->battery_threshold > BATTERY_THRESHOLD_MAX) {

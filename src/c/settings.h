@@ -53,6 +53,8 @@ typedef struct {
   uint8_t weather_pause_end;
   // Added in version 3.
   uint8_t battery_corner;  // low-battery icon in the top right corner
+  // Added in version 4.
+  uint8_t minute_ticks;    // small ticks between the hour ticks
 } Settings;
 
 void settings_defaults(Settings *s);
