@@ -26,6 +26,8 @@ typedef enum {
   SLOT_FORECAST,                 // next rain, snow or thunder
   SLOT_TEMP_FORECAST,            // temperature over next bad weather
   SLOT_TEMP_FORECAST_LINE,       // the same on one line
+  SLOT_STEPS,                    // today's step count
+  SLOT_HEART_RATE,               // latest heart rate
   SLOT_KIND_COUNT
 } SlotKind;
 
@@ -55,11 +57,17 @@ typedef struct {
   uint8_t battery_corner;  // low-battery icon in the top right corner
   // Added in version 4.
   uint8_t minute_ticks;    // small ticks between the hour ticks
+  // Added in version 5.
+  uint8_t quiet_icon;      // moon in the top left corner during Quiet Time
+  uint8_t bt_icon;         // icon in the bottom left corner while the phone is away
+  uint8_t bt_vibrate;      // buzz when the phone disconnects
 } Settings;
 
 void settings_defaults(Settings *s);
 void settings_sanitize(Settings *s);
 void settings_load(Settings *s);
 void settings_save(const Settings *s);
+// True for the slot kinds that show weather.
+bool settings_slot_is_weather(SlotKind kind);
 bool settings_uses_weather(const Settings *s);
 bool settings_weather_paused(const Settings *s, int hour);

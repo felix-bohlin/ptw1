@@ -37,7 +37,9 @@ var SLOT_KINDS = [
   { value: 4, label: 'Temperature' },
   { value: 5, label: 'Next bad weather' },
   { value: 6, label: 'Temp over bad weather' },
-  { value: 7, label: 'Temp beside bad weather' }
+  { value: 7, label: 'Temp beside bad weather' },
+  { value: 8, label: 'Steps' },
+  { value: 9, label: 'Heart rate' }
 ];
 
 var UNITS = [
@@ -133,8 +135,8 @@ var SCRIPT =
   'function showPause(){document.getElementById("pausehours").style.display=val("PAUSE")?"":"none"}' +
   'document.querySelector("select[name=PAUSE]").addEventListener("change",showPause);showPause();' +
   'document.getElementById("save").addEventListener("click",function(){' +
-  'var keys=["STYLE","THEME","ACCENT","MINUTE_TICKS","SLOT3","SLOT6","SLOT9","BATT_CORNER","BATT_THRESHOLD",' +
-  '"UNITS","WEATHER_PAUSE_START","WEATHER_PAUSE_END"],out={};' +
+  'var keys=["STYLE","THEME","ACCENT","MINUTE_TICKS","SLOT3","SLOT6","SLOT9","QUIET_ICON","BATT_CORNER",' +
+  '"BATT_THRESHOLD","BT_ICON","BT_VIBRATE","UNITS","WEATHER_PAUSE_START","WEATHER_PAUSE_END"],out={};' +
   'keys.forEach(function(k){var v=val(k);if(v!==undefined&&!isNaN(v))out[k]=v});' +
   'if(!val("PAUSE")){out.WEATHER_PAUSE_START=0;out.WEATHER_PAUSE_END=0}' +
   'out.CITY=document.querySelector("input[name=CITY]").value.trim();' +
@@ -173,14 +175,23 @@ function html(s, resolvedCity) {
     '<div class="row"><span>3 o\'clock</span>' + select('SLOT3', SLOT_KINDS, s.SLOT3) + '</div>' +
     '<div class="row"><span>6 o\'clock</span>' + select('SLOT6', SLOT_KINDS, s.SLOT6) + '</div>' +
     '<div class="row"><span>9 o\'clock</span>' + select('SLOT9', SLOT_KINDS, s.SLOT9) + '</div>' +
+    '<div class="note">Steps and heart rate come from Pebble Health. Heart rate shows the ' +
+    'latest reading from the last 15 minutes, and stays empty otherwise.</div>' +
     '</div>' +
-    '<h2>Battery</h2><div class="card">' +
-    '<div class="row"><span>Low battery icon</span>' + select('BATT_CORNER', YES_NO, s.BATT_CORNER) +
+    '<h2>Corner icons</h2><div class="card">' +
+    '<div class="row"><span>Quiet Time</span>' + select('QUIET_ICON', YES_NO, s.QUIET_ICON) +
+    '</div>' +
+    '<div class="row"><span>Low battery</span>' + select('BATT_CORNER', YES_NO, s.BATT_CORNER) +
     '</div>' +
     '<div class="row"><span>Low at or below</span>' + thresholds(s.BATT_THRESHOLD) + '</div>' +
-    '<div class="note">The icon sits in the top right corner (at half past one on a round watch) ' +
-    'and turns red at 10% or below. It hides while charging. The Battery complication always ' +
-    'shows the level.</div></div>' +
+    '<div class="row"><span>Phone disconnected</span>' + select('BT_ICON', YES_NO, s.BT_ICON) +
+    '</div>' +
+    '<div class="row"><span>Buzz on disconnect</span>' + select('BT_VIBRATE', YES_NO, s.BT_VIBRATE) +
+    '</div>' +
+    '<div class="note">Quiet Time shows a moon in the top left, low battery a battery in the top ' +
+    'right (red at 10% or below, hidden while charging) and a lost phone connection a crossed-out ' +
+    'phone in the bottom left. On a round watch they sit at half past ten, half past one and ' +
+    'half past seven. The buzz is skipped during Quiet Time.</div></div>' +
     '<h2>Weather</h2><div class="card">' +
     '<div class="row"><span>Units</span><span>' + radios('UNITS', UNITS, s.UNITS) + '</span></div>' +
     '<div class="row"><span>City</span><input type="text" name="CITY" placeholder="Phone location" value="' +

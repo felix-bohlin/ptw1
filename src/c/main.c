@@ -9,10 +9,14 @@
 //
 // Weather comes from the phone (src/pkjs). The watch decides when a new
 // reading is due and asks for one, except during the user's pause hours.
+//
+// Small status icons can sit in the corners: Quiet Time (top left), low
+// battery (top right) and a lost phone connection (bottom left).
 
 #include <pebble.h>
 #include <locale.h>
 
+#include "icons.h"
 #include "settings.h"
 #include "weather.h"
 
@@ -47,12 +51,15 @@ static BatteryChargeState s_battery;
 static WeatherReading s_weather;
 static time_t s_last_weather_request;
 static bool s_large_screen;
+static bool s_connected;
 
 static char s_weekday[16];
 static char s_day[4];
 static char s_battery_text[8];
 static char s_weather_text[8];
 static char s_forecast_text[16];
+static char s_steps_text[12];
+static char s_heart_text[12];
 
 // ---------------------------------------------------------------------------
 // Styles
@@ -344,28 +351,61 @@ static void draw_battery(GContext *ctx, const Face *f, GPoint center) {
                      color, center.x, center.y - gap, px(f, 56));
 }
 
-// A small battery icon in the top right corner (at half past one on round
-// screens) while the battery is at or below the warning threshold.
+// --- Corner icons
+
+// Center of a corner icon: near the screen's corner, or on the half-hour
+// diagonal of a round screen, clear of the minute ticks when they are shown.
+static GPoint corner_point(const Face *f, bool right, bool bottom) {
+  int16_t inset = s_settings.minute_ticks ? px(f, f->style->minor_len + 2) : 0;
+#if defined(PBL_ROUND)
+  // 1:30, 4:30, 7:30 or 10:30.
+  int32_t eighths = right ? (bottom ? 3 : 1) : (bottom ? 5 : 7);
+  int32_t dx, dy;
+  direction(TRIG_MAX_ANGLE * eighths / 8, &dx, &dy);
+  return along(f->center, dx, dy, f->unit / 2 - px(f, 22) - inset);
+#else
+  int16_t from_side = px(f, 18) + inset, from_end = px(f, 14) + inset;
+  GRect b = f->bounds;
+  return GPoint(right ? b.origin.x + b.size.w - from_side : b.origin.x + from_side,
+                bottom ? b.origin.y + b.size.h - from_end : b.origin.y + from_end);
+#endif
+}
+
+// Half the nominal size of the corner icons.
+static int16_t corner_icon_half(const Face *f) {
+  return px(f, 10);
+}
+
+// A small battery icon in the top right while the battery is at or below the
+// warning threshold.
 static void draw_battery_corner(GContext *ctx, const Face *f) {
   int percent = s_battery.charge_percent;
   if (!s_settings.battery_corner || s_battery.is_plugged ||
       percent > s_settings.battery_threshold) {
     return;
   }
-  // Clear of the minute ticks when they are shown.
-  int16_t inset = s_settings.minute_ticks ? px(f, f->style->minor_len + 2) : 0;
-#if defined(PBL_ROUND)
-  int32_t dx, dy;
-  direction(TRIG_MAX_ANGLE / 8, &dx, &dy);
-  GPoint anchor = along(f->center, dx, dy, f->unit / 2 - px(f, 22) - inset);
-#else
-  int16_t margin = px(f, 8) + inset;
-  GPoint anchor = GPoint(f->bounds.origin.x + f->bounds.size.w - margin - px(f, 12),
-                         f->bounds.origin.y + margin + px(f, 6));
-#endif
-  int16_t body_w = px(f, 20), body_h = px(f, 10);
-  GRect body = GRect(anchor.x - body_w / 2, anchor.y - body_h / 2, body_w, body_h);
+  GPoint c = corner_point(f, true, false);
+  int16_t body_w = px(f, 20), body_h = px(f, 10), nub_w = px(f, 3);
+  GRect body = GRect(c.x - (body_w + nub_w) / 2, c.y - body_h / 2, body_w, body_h);
   draw_battery_icon(ctx, f, body, percent, battery_color(percent));
+}
+
+// A crescent moon in the top left while Quiet Time is on.
+static void draw_quiet_corner(GContext *ctx, const Face *f) {
+  if (!s_settings.quiet_icon || !quiet_time_is_active()) {
+    return;
+  }
+  weather_draw_icon(ctx, WEATHER_CLEAR_NIGHT, corner_point(f, false, false),
+                    corner_icon_half(f), color_accent(), color_bg());
+}
+
+// A crossed-out phone in the bottom left while the phone is disconnected.
+static void draw_connection_corner(GContext *ctx, const Face *f) {
+  if (!s_settings.bt_icon || s_connected) {
+    return;
+  }
+  icon_draw_no_phone(ctx, corner_point(f, false, true), corner_icon_half(f), color_accent(),
+                     color_bg());
 }
 
 // --- Weather
@@ -539,9 +579,68 @@ static void draw_temp_forecast_line(GContext *ctx, const Face *f, GPoint center)
   draw_icon_text(ctx, &it, left + temp_w + space, center.y);
 }
 
+// --- Health
+
+// An icon on the first line and a number on the second, like the weather slot.
+static void draw_icon_over_number(GContext *ctx, const Face *f, GPoint center,
+                                  void (*draw_icon)(GContext *, GPoint, int16_t, GColor, GColor),
+                                  const char *text) {
+  if (!text[0]) {
+    return;
+  }
+  int16_t line = line_height();
+  int16_t top = center.y - line - line / 4;
+  draw_icon(ctx, GPoint(center.x, center.y - line * 3 / 4), line * 7 / 10, color_accent(),
+            color_bg());
+  draw_text_centered(ctx, text, font(FONT_KEY_GOTHIC_18, FONT_KEY_GOTHIC_24), color_fg(),
+                     center.x, top + line, px(f, 64));
+}
+
+// Today's steps, or nothing where Pebble Health has no data.
+static void update_steps_text(void) {
+  s_steps_text[0] = '\0';
+#if defined(PBL_HEALTH)
+  time_t now = time(NULL);
+  if (health_service_metric_accessible(HealthMetricStepCount, time_start_of_today(), now) &
+      HealthServiceAccessibilityMaskAvailable) {
+    snprintf(s_steps_text, sizeof(s_steps_text), "%d",
+             (int)health_service_sum_today(HealthMetricStepCount));
+  }
+#endif
+}
+
+// The heart rate measured in the last 15 minutes, or nothing.
+static void update_heart_text(void) {
+  s_heart_text[0] = '\0';
+#if defined(PBL_HEALTH)
+  HealthValue bpm = health_service_peek_current_value(HealthMetricHeartRateBPM);
+  if (bpm > 0) {
+    snprintf(s_heart_text, sizeof(s_heart_text), "%d", (int)bpm);
+  }
+#endif
+}
+
+static bool slots_use(SlotKind kind) {
+  for (int i = 0; i < SLOT_COUNT; i++) {
+    if (s_settings.slots[i] == kind) {
+      return true;
+    }
+  }
+  return false;
+}
+
+static void update_health_text(void) {
+  if (slots_use(SLOT_STEPS)) {
+    update_steps_text();
+  }
+  if (slots_use(SLOT_HEART_RATE)) {
+    update_heart_text();
+  }
+}
+
 static void draw_slot(GContext *ctx, const Face *f, SlotKind kind, GPoint center) {
   // Weather slots stay empty until there is a recent reading.
-  if (kind >= SLOT_WEATHER && !weather_fresh()) {
+  if (settings_slot_is_weather(kind) && !weather_fresh()) {
     return;
   }
   switch (kind) {
@@ -565,6 +664,12 @@ static void draw_slot(GContext *ctx, const Face *f, SlotKind kind, GPoint center
       break;
     case SLOT_TEMP_FORECAST_LINE:
       draw_temp_forecast_line(ctx, f, center);
+      break;
+    case SLOT_STEPS:
+      draw_icon_over_number(ctx, f, center, icon_draw_steps, s_steps_text);
+      break;
+    case SLOT_HEART_RATE:
+      draw_icon_over_number(ctx, f, center, icon_draw_heart, s_heart_text);
       break;
     case SLOT_EMPTY:
     default:
@@ -595,7 +700,9 @@ static void canvas_update(Layer *layer, GContext *ctx) {
 
   draw_ticks(ctx, &face);
   draw_slots(ctx, &face);
+  draw_quiet_corner(ctx, &face);
   draw_battery_corner(ctx, &face);
+  draw_connection_corner(ctx, &face);
   draw_hands(ctx, &face);
 }
 
@@ -678,6 +785,7 @@ static void tick_handler(struct tm *tick_time, TimeUnits changed) {
   if (changed & MINUTE_UNIT) {
     update_date_text();
     update_forecast_text();
+    update_health_text();
     maybe_request_weather();
   }
   layer_mark_dirty(s_canvas);
@@ -710,6 +818,19 @@ static void backlight_handler(bool on) {
   layer_mark_dirty(s_canvas);
 }
 #endif
+
+// The phone connected or disconnected: update the corner icon, and buzz on a
+// disconnect if asked to, unless Quiet Time is on.
+static void connection_handler(bool connected) {
+  if (connected == s_connected) {
+    return;
+  }
+  s_connected = connected;
+  if (!connected && s_settings.bt_vibrate && !quiet_time_is_active()) {
+    vibes_double_pulse();
+  }
+  layer_mark_dirty(s_canvas);
+}
 
 static void unobstructed_change(AnimationProgress progress, void *context) {
   layer_mark_dirty(s_canvas);
@@ -762,6 +883,9 @@ static bool receive_settings(DictionaryIterator *iter) {
     { MESSAGE_KEY_WEATHER_PAUSE_END, &s_settings.weather_pause_end },
     { MESSAGE_KEY_BATT_CORNER, &s_settings.battery_corner },
     { MESSAGE_KEY_MINUTE_TICKS, &s_settings.minute_ticks },
+    { MESSAGE_KEY_QUIET_ICON, &s_settings.quiet_icon },
+    { MESSAGE_KEY_BT_ICON, &s_settings.bt_icon },
+    { MESSAGE_KEY_BT_VIBRATE, &s_settings.bt_vibrate },
   };
   bool found = false;
   for (size_t i = 0; i < ARRAY_LENGTH(fields); i++) {
@@ -775,6 +899,7 @@ static bool receive_settings(DictionaryIterator *iter) {
     settings_sanitize(&s_settings);
     settings_save(&s_settings);
     update_weather_text();  // units may have changed
+    update_health_text();   // a slot may now show steps or heart rate
   }
   return found;
 }
@@ -811,6 +936,7 @@ static void init(void) {
   update_weather_text();
   refresh_time();
   update_forecast_text();
+  update_health_text();
   // The phone fetches weather itself when the face starts, so the watch's
   // first request waits for the retry interval.
   s_last_weather_request = time(NULL);
@@ -824,6 +950,11 @@ static void init(void) {
 
   battery_handler(battery_state_service_peek());
   battery_state_service_subscribe(battery_handler);
+
+  s_connected = connection_service_peek_pebble_app_connection();
+  connection_service_subscribe((ConnectionHandlers){
+    .pebble_app_connection_handler = connection_handler,
+  });
 
 #if defined(HAS_BACKLIGHT_SERVICE)
   s_show_seconds = light_is_on();
@@ -843,6 +974,7 @@ static void init(void) {
 static void deinit(void) {
   tick_timer_service_unsubscribe();
   battery_state_service_unsubscribe();
+  connection_service_unsubscribe();
   unobstructed_area_service_unsubscribe();
 #if defined(HAS_BACKLIGHT_SERVICE)
   backlight_service_unsubscribe();

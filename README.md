@@ -7,9 +7,11 @@ An analog watchface for the **Pebble Time 2** and **Pebble Round 2**, built with
   Both hands start as a thin stem from the hub, and the minute hand reaches almost to the ticks.
 - A thin red second hand that appears **only while the backlight is on** (any cause: button,
   wrist flick or touch) and disappears when the light goes off.
-- Three optional complication slots at 3, 6 and 9 o'clock: date, battery, weather, temperature
-  or the next bad weather.
-- A small low-battery icon in the top right corner.
+- Three optional complication slots at 3, 6 and 9 o'clock: date, battery, weather, temperature,
+  the next bad weather, steps or heart rate.
+- Small corner icons: a moon during Quiet Time (top left), a battery when it runs low (top right)
+  and a crossed-out phone when the phone is disconnected (bottom left, off by default), with an
+  optional buzz on disconnect.
 - Settings page in the Pebble phone app.
 - Shrinks to fit above Timeline Quick View instead of being covered by it.
 
@@ -21,9 +23,12 @@ An analog watchface for the **Pebble Time 2** and **Pebble Round 2**, built with
 | Minute ticks | Yes, No | No |
 | Accent color | 12 colors from the Pebble palette | Picton Blue |
 | Background | Dark, Light | Dark |
-| 3 / 6 / 9 o'clock slot | Empty, Date, Battery, Weather icon + temp, Temperature, Next bad weather, Temp over bad weather, Temp beside bad weather | Date / Temp over bad weather / Empty |
+| 3 / 6 / 9 o'clock slot | Empty, Date, Battery, Weather icon + temp, Temperature, Next bad weather, Temp over bad weather, Temp beside bad weather, Steps, Heart rate | Date / Temp over bad weather / Empty |
+| Quiet Time icon | Yes, No | Yes |
 | Low battery icon | Yes, No | Yes |
 | Low battery at or below | 5–50 % | 20 % |
+| Phone disconnected icon | Yes, No | No |
+| Buzz on disconnect | Yes, No | No |
 | Weather units | °C, °F | °C |
 | Weather city | Any city, or empty for the phone's location | Empty |
 | Pause weather updates | Off, or a from/to hour range | Off |
@@ -32,9 +37,22 @@ An analog watchface for the **Pebble Time 2** and **Pebble Round 2**, built with
   `WED 28`. The weekday follows the watch's language (for example `ONS 28` in Swedish), which
   needs that language pack installed on the watch.
 - **Battery** shows a battery icon and the percentage, in the accent color, red at 10 % or below.
-- **Low battery icon**: a small battery icon in the top right corner (at half past one on the
-  round watch) while the charge is at or below the threshold and the watch isn't charging. Red at
-  10 % or below.
+- **Steps** shows a shoe-print icon over today's step count from Pebble Health.
+- **Heart rate** shows a heart over the latest heart rate from Pebble Health. It stays empty when
+  there is no reading from the last 15 minutes, for example when the watch is off the wrist or has
+  no heart rate sensor.
+
+### Corner icons
+
+On the round watch the corners are at half past ten, half past one and half past seven. With
+minute ticks on, the icons move in to clear them.
+
+- **Quiet Time**: a crescent moon in the top left while Quiet Time is on.
+- **Low battery**: a small battery in the top right while the charge is at or below the threshold
+  and the watch isn't charging. Red at 10 % or below.
+- **Phone disconnected**: a crossed-out phone in the bottom left while the watch has no connection
+  to the Pebble app on the phone. **Buzz on disconnect** gives a double buzz when the connection
+  drops, except during Quiet Time. Both are off by default.
 - **Weather** shows a condition icon (clear, partly cloudy, cloudy, fog, rain, snow, thunder; day
   and night variants) over the current temperature. See below.
 - **Temperature** shows just the current temperature.
@@ -61,7 +79,7 @@ An analog watchface for the **Pebble Time 2** and **Pebble Round 2**, built with
   page shows which place was found, or that none was.
 - The app declares the `Location` permission and Internet access to `api.open-meteo.com` and
   `geocoding-api.open-meteo.com` in `usesPermissions`; the Pebble phone app refuses anything
-  else.
+  else. It also declares `Health`, for the steps and heart rate complications.
 
 ## Platforms
 
@@ -97,9 +115,11 @@ pebble emu-app-config --emulator emery
 
 ## Layout of the code
 
-- `src/c/main.c`: drawing, time, battery and backlight handling.
+- `src/c/main.c`: drawing, time, battery, backlight, connection and health handling.
 - `src/c/settings.c`, `src/c/settings.h`: settings struct, defaults, validation and storage.
 - `src/pkjs/config.js`: the settings page (a self-contained `data:` URL).
-- `src/c/weather.c`, `src/c/weather.h`: the stored reading, when to update, and the icons.
+- `src/c/weather.c`, `src/c/weather.h`: the stored reading, when to update, and the weather
+  icons.
+- `src/c/icons.c`, `src/c/icons.h`: the steps, heart and disconnected icons, and shape helpers.
 - `src/pkjs/index.js`: opens the settings page, sends settings and weather readings to the watch.
 - `src/pkjs/weather.js`: location, city lookup and the Open-Meteo request.

@@ -1,0 +1,33 @@
+#pragma once
+
+#include <pebble.h>
+
+// Small icons drawn from circles, lines and polygons so they scale with the
+// face. Each one's ink is centered on `center`; `half` is half its nominal size.
+
+// `percent` of `half`.
+static inline int16_t icon_part(int16_t half, int percent) {
+  return (int16_t)(half * percent / 100);
+}
+
+#define ICON_SHAPE_MAX_POINTS 16
+
+// A filled polygon of up to ICON_SHAPE_MAX_POINTS points, given in percent of
+// `half` around `c`.
+void icon_fill_shape(GContext *ctx, GPoint c, int16_t half, const GPoint *shape, int count,
+                     GColor color);
+
+// The point `dist` pixels from `from` in direction `angle` (0 = up, clockwise).
+GPoint icon_toward(GPoint from, int32_t angle, int32_t dist);
+
+// Icons drawn in `color` on a background of `bg`; the background color cuts
+// shapes out of an icon.
+
+// Two shoe prints, for steps.
+void icon_draw_steps(GContext *ctx, GPoint center, int16_t half, GColor color, GColor bg);
+
+// A heart, for heart rate.
+void icon_draw_heart(GContext *ctx, GPoint center, int16_t half, GColor color, GColor bg);
+
+// A phone with a line through it, for a lost connection.
+void icon_draw_no_phone(GContext *ctx, GPoint center, int16_t half, GColor color, GColor bg);

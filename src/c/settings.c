@@ -1,14 +1,15 @@
 #include "settings.h"
 
 #define SETTINGS_PERSIST_KEY 1
-#define SETTINGS_VERSION 4
+#define SETTINGS_VERSION 5
 
 // Size of the struct each version stored; fields after that keep their defaults.
 static const size_t VERSION_SIZE[SETTINGS_VERSION + 1] = {
   [1] = offsetof(Settings, units),
   [2] = offsetof(Settings, battery_corner),
   [3] = offsetof(Settings, minute_ticks),
-  [4] = sizeof(Settings),
+  [4] = offsetof(Settings, quiet_icon),
+  [5] = sizeof(Settings),
 };
 
 #define BATTERY_THRESHOLD_MIN 5
@@ -27,6 +28,9 @@ void settings_defaults(Settings *s) {
     .weather_pause_end = 0,
     .battery_corner = 1,
     .minute_ticks = 0,
+    .quiet_icon = 1,
+    .bt_icon = 0,
+    .bt_vibrate = 0,
   };
 }
 
@@ -57,6 +61,9 @@ void settings_sanitize(Settings *s) {
   }
   s->battery_corner = s->battery_corner ? 1 : 0;
   s->minute_ticks = s->minute_ticks ? 1 : 0;
+  s->quiet_icon = s->quiet_icon ? 1 : 0;
+  s->bt_icon = s->bt_icon ? 1 : 0;
+  s->bt_vibrate = s->bt_vibrate ? 1 : 0;
   if (s->battery_threshold < BATTERY_THRESHOLD_MIN) {
     s->battery_threshold = BATTERY_THRESHOLD_MIN;
   } else if (s->battery_threshold > BATTERY_THRESHOLD_MAX) {
@@ -82,9 +89,13 @@ void settings_save(const Settings *s) {
   persist_write_data(SETTINGS_PERSIST_KEY, s, sizeof(*s));
 }
 
+bool settings_slot_is_weather(SlotKind kind) {
+  return kind >= SLOT_WEATHER && kind <= SLOT_TEMP_FORECAST_LINE;
+}
+
 bool settings_uses_weather(const Settings *s) {
   for (int i = 0; i < SLOT_COUNT; i++) {
-    if (s->slots[i] >= SLOT_WEATHER && s->slots[i] < SLOT_KIND_COUNT) {
+    if (settings_slot_is_weather(s->slots[i])) {
       return true;
     }
   }

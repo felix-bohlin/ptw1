@@ -25,7 +25,8 @@
     },
     "capabilities": [
       "configurable",
-      "location"
+      "location",
+      "health"
     ],
     "usesPermissions": [
       "Location",
@@ -37,6 +38,10 @@
             "geocoding-api.open-meteo.com"
           ]
         }
+      },
+      {
+        "name": "Health",
+        "reason": "To show your steps and heart rate, if you pick them for a complication"
       }
     ],
     "messageKeys": [
@@ -56,7 +61,10 @@
       "WEATHER_NEXT_CONDITION",
       "WEATHER_NEXT_TIME",
       "BATT_CORNER",
-      "MINUTE_TICKS"
+      "MINUTE_TICKS",
+      "QUIET_ICON",
+      "BT_ICON",
+      "BT_VIBRATE"
     ],
     "resources": {
       "media": []
