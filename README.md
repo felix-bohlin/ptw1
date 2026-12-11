@@ -44,8 +44,10 @@ An analog watchface for the **Pebble Time 2** and **Pebble Round 2**, built with
 
 ### Corner icons
 
-On the round watch the corners are at half past ten, half past one and half past seven. With
-minute ticks on, the icons move in to clear them.
+They are small and drawn in a muted tint of the accent color (darker on a dark background,
+paler on a light one), so they stay in the background next to the complications. On the round
+watch the corners are at half past ten, half past one and half past seven. With minute ticks on,
+the icons move in to clear them.
 
 - **Quiet Time**: a crescent moon in the top left while Quiet Time is on.
 - **Low battery**: a small battery in the top right while the charge is at or below the threshold

@@ -130,6 +130,27 @@ static GColor color_accent(void) {
   return PBL_IF_COLOR_ELSE(((GColor){ .argb = s_settings.accent_argb }), color_fg());
 }
 
+#if defined(PBL_COLOR)
+// One 2-bit color channel moved a third of the way toward the background's.
+static uint8_t mute_channel(int c, int bg) {
+  int d = c - bg;
+  int kept = (2 * (d < 0 ? -d : d) + 1) / 3;
+  return (uint8_t)(d < 0 ? bg - kept : bg + kept);
+}
+#endif
+
+// The accent toned down toward the background, for the corner icons: darker on
+// a dark background, paler on a light one.
+static GColor color_muted_accent(void) {
+#if defined(PBL_COLOR)
+  GColor a = color_accent(), bg = color_bg();
+  return (GColor){ .a = 3, .r = mute_channel(a.r, bg.r), .g = mute_channel(a.g, bg.g),
+                   .b = mute_channel(a.b, bg.b) };
+#else
+  return color_fg();
+#endif
+}
+
 // Second hand and critical battery.
 static GColor color_alert(void) {
   return PBL_IF_COLOR_ELSE(GColorRed, color_fg());
@@ -315,20 +336,23 @@ static void draw_date(GContext *ctx, const Face *f, GPoint center) {
 }
 
 // A battery outline with a terminal nub on the right, filled to `percent`.
-static void draw_battery_icon(GContext *ctx, const Face *f, GRect body, int percent,
+static void draw_battery_icon(GContext *ctx, GRect body, int16_t nub_w, int percent,
                               GColor color) {
-  // Outline, two pixels thick.
+  // Outline, two pixels thick; one on a small icon so the level still shows.
+  int16_t outline = body.size.h >= 11 ? 2 : 1;
   graphics_context_set_stroke_color(ctx, color);
   graphics_context_set_stroke_width(ctx, 1);
   graphics_draw_round_rect(ctx, body, 2);
-  graphics_draw_round_rect(ctx, grect_inset(body, GEdgeInsets(1)), 1);
+  if (outline == 2) {
+    graphics_draw_round_rect(ctx, grect_inset(body, GEdgeInsets(1)), 1);
+  }
 
   // Terminal nub and charge level.
-  int16_t nub_w = px(f, 3), nub_h = body.size.h / 2;
+  int16_t nub_h = body.size.h / 2;
   graphics_context_set_fill_color(ctx, color);
   graphics_fill_rect(ctx, GRect(body.origin.x + body.size.w, body.origin.y + (body.size.h - nub_h) / 2,
                                 nub_w, nub_h), 1, GCornersRight);
-  GRect level = grect_inset(body, GEdgeInsets(3));  // inside the outline, 1 px gap
+  GRect level = grect_inset(body, GEdgeInsets(outline + 1));  // 1 px gap inside the outline
   level.size.w = level.size.w * percent / 100;
   if (level.size.w < 1) {
     level.size.w = 1;
@@ -346,7 +370,7 @@ static void draw_battery(GContext *ctx, const Face *f, GPoint center) {
   GColor color = battery_color(percent);
   int16_t body_w = px(f, 24), body_h = px(f, 12), gap = px(f, 2);
   GRect body = GRect(center.x - (body_w + px(f, 3)) / 2, center.y - body_h - gap, body_w, body_h);
-  draw_battery_icon(ctx, f, body, percent, color);
+  draw_battery_icon(ctx, body, px(f, 3), percent, color);
   draw_text_centered(ctx, s_battery_text, font(FONT_KEY_GOTHIC_14, FONT_KEY_GOTHIC_18),
                      color, center.x, center.y - gap, px(f, 56));
 }
@@ -362,18 +386,19 @@ static GPoint corner_point(const Face *f, bool right, bool bottom) {
   int32_t eighths = right ? (bottom ? 3 : 1) : (bottom ? 5 : 7);
   int32_t dx, dy;
   direction(TRIG_MAX_ANGLE * eighths / 8, &dx, &dy);
-  return along(f->center, dx, dy, f->unit / 2 - px(f, 22) - inset);
+  return along(f->center, dx, dy, f->unit / 2 - px(f, 20) - inset);
 #else
-  int16_t from_side = px(f, 18) + inset, from_end = px(f, 14) + inset;
+  int16_t from_side = px(f, 15) + inset, from_end = px(f, 12) + inset;
   GRect b = f->bounds;
   return GPoint(right ? b.origin.x + b.size.w - from_side : b.origin.x + from_side,
                 bottom ? b.origin.y + b.size.h - from_end : b.origin.y + from_end);
 #endif
 }
 
-// Half the nominal size of the corner icons.
+// Half the nominal size of the corner icons: about two thirds of a
+// complication's icon, so they stay in the background.
 static int16_t corner_icon_half(const Face *f) {
-  return px(f, 10);
+  return px(f, 7);
 }
 
 // A small battery icon in the top right while the battery is at or below the
@@ -385,9 +410,11 @@ static void draw_battery_corner(GContext *ctx, const Face *f) {
     return;
   }
   GPoint c = corner_point(f, true, false);
-  int16_t body_w = px(f, 20), body_h = px(f, 10), nub_w = px(f, 3);
+  int16_t body_w = px(f, 14), body_h = px(f, 8), nub_w = px(f, 2);
   GRect body = GRect(c.x - (body_w + nub_w) / 2, c.y - body_h / 2, body_w, body_h);
-  draw_battery_icon(ctx, f, body, percent, battery_color(percent));
+  // Muted like the other corner icons, but red when critical.
+  GColor color = percent <= BATTERY_CRITICAL_PERCENT ? color_alert() : color_muted_accent();
+  draw_battery_icon(ctx, body, nub_w, percent, color);
 }
 
 // A crescent moon in the top left while Quiet Time is on.
@@ -396,7 +423,7 @@ static void draw_quiet_corner(GContext *ctx, const Face *f) {
     return;
   }
   weather_draw_icon(ctx, WEATHER_CLEAR_NIGHT, corner_point(f, false, false),
-                    corner_icon_half(f), color_accent(), color_bg());
+                    corner_icon_half(f), color_muted_accent(), color_bg());
 }
 
 // A crossed-out phone in the bottom left while the phone is disconnected.
@@ -404,8 +431,8 @@ static void draw_connection_corner(GContext *ctx, const Face *f) {
   if (!s_settings.bt_icon || s_connected) {
     return;
   }
-  icon_draw_no_phone(ctx, corner_point(f, false, true), corner_icon_half(f), color_accent(),
-                     color_bg());
+  icon_draw_no_phone(ctx, corner_point(f, false, true), corner_icon_half(f),
+                     color_muted_accent(), color_bg());
 }
 
 // --- Weather

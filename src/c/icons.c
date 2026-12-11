@@ -46,22 +46,23 @@ void icon_draw_heart(GContext *ctx, GPoint center, int16_t half, GColor color, G
 
 void icon_draw_no_phone(GContext *ctx, GPoint center, int16_t half, GColor color, GColor bg) {
   // A phone: a solid body with its screen cut out, deeper at the bottom.
-  int16_t w = icon_part(half, 40), h = icon_part(half, 62);
+  int16_t w = icon_part(half, 40), h = icon_part(half, 66);
   GRect body = GRect(center.x - w, center.y - h, 2 * w + 1, 2 * h + 1);
   graphics_context_set_fill_color(ctx, color);
-  graphics_fill_rect(ctx, body, 2, GCornersAll);
-  int16_t side = icon_part(half, 20) > 2 ? icon_part(half, 20) : 2;
+  graphics_fill_rect(ctx, body, half >= 10 ? 2 : 1, GCornersAll);
+  int16_t side = icon_part(half, 15) > 1 ? icon_part(half, 15) : 1;
   graphics_context_set_fill_color(ctx, bg);
   graphics_fill_rect(ctx, grect_inset(body, GEdgeInsets(side, side, 2 * side, side)), 0,
                      GCornerNone);
-  // A line through it, set off from the outline by a gap.
-  int16_t reach = icon_part(half, 70);
+  // A line through it, set off from the body by a gap.
+  int16_t reach = icon_part(half, 75);
+  int16_t line_w = half >= 10 ? 2 : 1;
   GPoint from = GPoint(center.x - reach, center.y - reach);
   GPoint to = GPoint(center.x + reach, center.y + reach);
   graphics_context_set_stroke_color(ctx, bg);
-  graphics_context_set_stroke_width(ctx, 5);
+  graphics_context_set_stroke_width(ctx, line_w + 2 * side);
   graphics_draw_line(ctx, from, to);
   graphics_context_set_stroke_color(ctx, color);
-  graphics_context_set_stroke_width(ctx, 2);
+  graphics_context_set_stroke_width(ctx, line_w);
   graphics_draw_line(ctx, from, to);
 }
