@@ -46,11 +46,19 @@ static int round_tenths(int32_t tenths) {
   return (int)((tenths + (tenths >= 0 ? 5 : -5)) / 10);
 }
 
-int weather_temperature(const WeatherReading *w, uint8_t units) {
+int weather_degrees(int16_t c10, uint8_t units) {
   if (units == UNITS_FAHRENHEIT) {
-    return round_tenths((int32_t)w->temp_c10 * 9 / 5 + 320);
+    return round_tenths((int32_t)c10 * 9 / 5 + 320);
   }
-  return round_tenths(w->temp_c10);
+  return round_tenths(c10);
+}
+
+int weather_temperature(const WeatherReading *w, uint8_t units) {
+  return weather_degrees(w->temp_c10, units);
+}
+
+bool weather_has_high_low(const WeatherReading *w, time_t day_start) {
+  return w->day != 0 && w->day == day_start;
 }
 
 // ---------------------------------------------------------------------------

@@ -5,10 +5,12 @@ var weather = require('./weather');
 
 var STORAGE_KEY = 'ptw1-settings';
 
-// Slot kinds SLOT_WEATHER to SLOT_TEMP_FORECAST_LINE show weather (see SlotKind in
-// src/c/settings.h).
+// The slot kinds that show weather (see SlotKind and settings_slot_is_weather()
+// in src/c/settings.h and settings.c).
 var SLOT_WEATHER = 3;
 var SLOT_TEMP_FORECAST_LINE = 7;
+var SLOT_HIGH_LOW = 10;
+var SLOT_WEATHER_HIGH_LOW = 11;
 
 // Keep in sync with settings_defaults() in src/c/settings.c.
 var DEFAULTS = {
@@ -63,7 +65,8 @@ function watchSettings(settings) {
 }
 
 function isWeatherSlot(kind) {
-  return kind >= SLOT_WEATHER && kind <= SLOT_TEMP_FORECAST_LINE;
+  return (kind >= SLOT_WEATHER && kind <= SLOT_TEMP_FORECAST_LINE) || kind === SLOT_HIGH_LOW ||
+    kind === SLOT_WEATHER_HIGH_LOW;
 }
 
 function usesWeather(settings) {

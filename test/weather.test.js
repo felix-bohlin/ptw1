@@ -5,6 +5,10 @@
 // The phone's XMLHttpRequest, localStorage, location and clock are faked; a
 // test's `server(url, requestHeaders)` answers each request synchronously.
 
+// "Today" for the high and low is a local day; fix the time zone so it is the
+// same everywhere (UTC+1 in December).
+process.env.TZ = 'Europe/Stockholm';
+
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -93,9 +97,10 @@ const isNowcast = (url) => url.includes('/nowcast/');
 
 const iso = (t) => new Date(t * 1000).toISOString().replace('.000Z', 'Z');
 
-// Locationforecast with hourly steps for 60 hours, then 6-hourly. `symbol(h)`
-// and `chance(h)` (optional) describe hour `h` from the current hour.
-function forecast({ symbol, chance, temp = 2 }) {
+// Locationforecast with hourly steps for 60 hours, then 6-hourly. `symbol(h)`,
+// `chance(h)` and `tempAt(h)` (both optional) describe hour `h` from the
+// current hour.
+function forecast({ symbol, chance, temp = 2, tempAt = () => temp }) {
   const hour = now - (now % HOUR);
   const period = (h) => ({
     summary: { symbol_code: symbol(h) },
@@ -105,13 +110,13 @@ function forecast({ symbol, chance, temp = 2 }) {
   for (let h = -1; h < 60; h++) {
     timeseries.push({
       time: iso(hour + h * HOUR),
-      data: { instant: { details: { air_temperature: temp } }, next_1_hours: period(h), next_6_hours: period(h) }
+      data: { instant: { details: { air_temperature: tempAt(h) } }, next_1_hours: period(h), next_6_hours: period(h) }
     });
   }
   for (let h = 60; h < 240; h += 6) {
     timeseries.push({
       time: iso(hour + h * HOUR),
-      data: { instant: { details: { air_temperature: temp } }, next_6_hours: period(h) }
+      data: { instant: { details: { air_temperature: tempAt(h) } }, next_6_hours: period(h) }
     });
   }
   return { properties: { timeseries } };
@@ -406,4 +411,52 @@ test('a deprecated product version (203) still works and is logged', () => {
   assert.equal(reading.WEATHER_CONDITION, C.CLOUDY);
   assert.ok(logs.some((m) => m.includes('locationforecast/2.0/complete is deprecated')), logs.join(' | '));
   assert.ok(logs.some((m) => m.includes('nowcast/2.0/complete is deprecated')), logs.join(' | '));
+});
+
+// --- Today's high and low ------------------------------------------------------
+
+const localMidnight = (iso) => Date.parse(iso) / 1000;
+
+test("today's high and low come from the hours left today and the temperature now", () => {
+  reset('2026-12-11T09:05:00Z');                     // 10:05 in Stockholm
+  serve({ symbol: () => 'cloudy', tempAt: (h) => h }, { temp: 2 });
+  const reading = fetchReading();
+  // Hours from 08:00Z (the one in progress, h = -1) to 22:00Z (h = 13) are today.
+  assert.equal(reading.WEATHER_HIGH, 130);
+  assert.equal(reading.WEATHER_LOW, -10);
+  assert.equal(reading.WEATHER_DAY, localMidnight('2026-12-10T23:00:00Z'));
+});
+
+test("today's high and low remember earlier hours and measured temperatures", () => {
+  reset('2026-12-11T09:05:00Z');
+  serve({ symbol: () => 'cloudy', tempAt: (h) => h }, { temp: 2 });
+  fetchReading();
+  // Two hours on, a forecast of 5 degrees all day: the morning's -1 and 0 for
+  // hours now past still count, the afternoon's old 13 does not.
+  now += 2 * HOUR;
+  serve({ symbol: () => 'cloudy', temp: 5 }, { temp: 4 });
+  let reading = fetchReading();
+  assert.equal(reading.WEATHER_HIGH, 50);
+  assert.equal(reading.WEATHER_LOW, -10);
+  // A measured temperature above the forecast raises the high, and it stays.
+  now += HOUR;
+  serve({ symbol: () => 'cloudy', temp: 5 }, { temp: 7.3 });
+  reading = fetchReading();
+  assert.equal(reading.WEATHER_HIGH, 73);
+  now += HOUR;
+  serve({ symbol: () => 'cloudy', temp: 5 }, { temp: 5 });
+  reading = fetchReading();
+  assert.equal(reading.WEATHER_HIGH, 73);
+});
+
+test("today's high and low start over at local midnight", () => {
+  reset('2026-12-11T20:05:00Z');
+  serve({ symbol: () => 'cloudy', temp: -8 }, { temp: -8 });
+  fetchReading();
+  now = Date.parse('2026-12-11T23:35:00Z') / 1000;    // 00:35 on the 12th in Stockholm
+  serve({ symbol: () => 'cloudy', temp: 3 }, { temp: 1 });
+  const reading = fetchReading();
+  assert.equal(reading.WEATHER_DAY, localMidnight('2026-12-11T23:00:00Z'));
+  assert.equal(reading.WEATHER_HIGH, 30);
+  assert.equal(reading.WEATHER_LOW, 10);
 });

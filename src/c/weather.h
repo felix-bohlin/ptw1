@@ -23,6 +23,10 @@ typedef struct {
   uint8_t next_condition;  // next rain, snow or thunder; WEATHER_UNKNOWN = none
   int32_t updated;         // time() when the reading arrived; 0 = never
   int32_t next_time;       // when next_condition starts (may be past: ongoing)
+  // Today's high and low, for the day starting at local midnight `day`; 0 = none.
+  int16_t high_c10;
+  int16_t low_c10;
+  int32_t day;
 } WeatherReading;
 
 void weather_load(WeatherReading *w);
@@ -39,6 +43,10 @@ bool weather_is_bad(WeatherCondition condition);
 
 // Rounded temperature in whole degrees of the given unit (TemperatureUnits).
 int weather_temperature(const WeatherReading *w, uint8_t units);
+// The same for any temperature in tenths of a degree Celsius.
+int weather_degrees(int16_t c10, uint8_t units);
+// True if the reading has a high and low for the day starting at `day_start`.
+bool weather_has_high_low(const WeatherReading *w, time_t day_start);
 
 // Draws the condition icon with its ink centered on `center`; `half` is half
 // the icon's nominal size.

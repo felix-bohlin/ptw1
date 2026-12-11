@@ -28,6 +28,8 @@ typedef enum {
   SLOT_TEMP_FORECAST_LINE,       // the same on one line
   SLOT_STEPS,                    // today's step count
   SLOT_HEART_RATE,               // latest heart rate
+  SLOT_HIGH_LOW,                 // today's high over today's low
+  SLOT_WEATHER_HIGH_LOW,         // SLOT_WEATHER with today's high and low under it
   SLOT_KIND_COUNT
 } SlotKind;
 

@@ -61,6 +61,9 @@ static char s_weekday[16];
 static char s_day[4];
 static char s_battery_text[8];
 static char s_weather_text[8];
+static char s_high_text[8];
+static char s_low_text[8];
+static char s_high_low_text[16];
 static char s_forecast_text[16];
 static char s_steps_text[12];
 static char s_heart_text[12];
@@ -609,6 +612,63 @@ static void draw_temp_forecast_line(GContext *ctx, const Face *f, GPoint center)
   draw_icon_text(ctx, &it, left + temp_w + space, center.y);
 }
 
+// --- Today's high and low
+
+static bool high_low_today(void) {
+  return weather_has_high_low(&s_weather, time_start_of_today());
+}
+
+static void fill_triangle(GContext *ctx, GPoint c, int16_t s, bool up, GColor color) {
+  GPoint points[3] = {
+    GPoint(c.x, up ? c.y - s : c.y + s),
+    GPoint(c.x + s, up ? c.y + s / 2 : c.y - s / 2),
+    GPoint(c.x - s, up ? c.y + s / 2 : c.y - s / 2),
+  };
+  GPathInfo info = { .num_points = 3, .points = points };
+  GPath *path = gpath_create(&info);
+  graphics_context_set_fill_color(ctx, color);
+  gpath_draw_filled(ctx, path);
+  gpath_destroy(path);
+}
+
+// An accent triangle pointing up or down, then a temperature, centered on `center`.
+static void draw_arrow_temperature(GContext *ctx, const Face *f, GPoint center, bool up,
+                                   const char *text) {
+  int16_t size = line_height();
+  GFont text_font = gothic(size, false);
+  int16_t s = px(f, 4), gap = px(f, 4);
+  int16_t left = center.x - (2 * s + gap + text_ink_width(text, text_font, size)) / 2;
+  fill_triangle(ctx, GPoint(left + s, center.y), s, up, color_accent());
+  draw_text_at(ctx, text, text_font, size, color_fg(), left + 2 * s + gap,
+               row_top(center.y, size));
+}
+
+// Today's high over today's low.
+static void draw_high_low(GContext *ctx, const Face *f, GPoint center) {
+  if (!high_low_today()) {
+    return;
+  }
+  int16_t line = line_height();
+  draw_arrow_temperature(ctx, f, GPoint(center.x, center.y - line / 2), true, s_high_text);
+  draw_arrow_temperature(ctx, f, GPoint(center.x, center.y + line / 2 + 2), false, s_low_text);
+}
+
+// The weather slot with "high / low" small and muted under it; the plain weather
+// slot when today's high and low aren't known.
+static void draw_weather_high_low(GContext *ctx, const Face *f, GPoint center) {
+  if (!high_low_today()) {
+    draw_weather(ctx, f, center);
+    return;
+  }
+  int16_t line = line_height();
+  draw_weather(ctx, f, GPoint(center.x, center.y - line / 3));
+  GFont small = font(FONT_KEY_GOTHIC_14, FONT_KEY_GOTHIC_18);
+  int16_t size = s_large_screen ? 18 : 14;
+  draw_text_at(ctx, s_high_low_text, small, size, color_muted_accent(),
+               center.x - text_ink_width(s_high_low_text, small, size) / 2,
+               row_top(center.y + line, size));
+}
+
 // --- Health
 
 // An icon on the first line and a number on the second, like the weather slot.
@@ -701,6 +761,12 @@ static void draw_slot(GContext *ctx, const Face *f, SlotKind kind, GPoint center
     case SLOT_HEART_RATE:
       draw_icon_over_number(ctx, f, center, icon_draw_heart, s_heart_text);
       break;
+    case SLOT_HIGH_LOW:
+      draw_high_low(ctx, f, center);
+      break;
+    case SLOT_WEATHER_HIGH_LOW:
+      draw_weather_high_low(ctx, f, center);
+      break;
     case SLOT_EMPTY:
     default:
       break;
@@ -762,6 +828,11 @@ static void update_date_text(void) {
 static void update_weather_text(void) {
   snprintf(s_weather_text, sizeof(s_weather_text), "%d\u00B0",
            weather_temperature(&s_weather, s_settings.units));
+  int high = weather_degrees(s_weather.high_c10, s_settings.units);
+  int low = weather_degrees(s_weather.low_c10, s_settings.units);
+  snprintf(s_high_text, sizeof(s_high_text), "%d\u00B0", high);
+  snprintf(s_low_text, sizeof(s_low_text), "%d\u00B0", low);
+  snprintf(s_high_low_text, sizeof(s_high_low_text), "%d\u00B0 / %d\u00B0", high, low);
 }
 
 // When the next bad weather starts: "5h", or the weekday ("FRI") when it is a
@@ -942,6 +1013,14 @@ static bool receive_weather(DictionaryIterator *iter) {
     .updated = (int32_t)time(NULL),
     .next_time = next_time ? next_time->value->int32 : 0,
   };
+  Tuple *high = dict_find(iter, MESSAGE_KEY_WEATHER_HIGH);
+  Tuple *low = dict_find(iter, MESSAGE_KEY_WEATHER_LOW);
+  Tuple *day = dict_find(iter, MESSAGE_KEY_WEATHER_DAY);
+  if (high && low && day) {
+    s_weather.high_c10 = (int16_t)high->value->int32;
+    s_weather.low_c10 = (int16_t)low->value->int32;
+    s_weather.day = day->value->int32;
+  }
   weather_save(&s_weather);
   update_weather_text();
   update_forecast_text();

@@ -10,7 +10,7 @@ An analog watchface for the **Pebble Time 2** and **Pebble Round 2**, built with
 - Optional **second hand on flick**: a flick of the wrist shows the second hand for 5 seconds
   even when the backlight stays off, as in daylight. Off by default.
 - Three optional complication slots at 3, 6 and 9 o'clock: date, battery, weather, temperature,
-  the next bad weather, steps or heart rate.
+  the next bad weather, today's high and low, steps or heart rate.
 - Small corner icons: a moon during Quiet Time (top left), a battery when it runs low (top right)
   and a crossed-out Bluetooth symbol when the phone is disconnected (bottom left, off by
   default), with an optional buzz on disconnect.
@@ -26,7 +26,7 @@ An analog watchface for the **Pebble Time 2** and **Pebble Round 2**, built with
 | Second hand on flick | Yes, No | No |
 | Accent color | 12 colors from the Pebble palette | Picton Blue |
 | Background | Dark, Light | Dark |
-| 3 / 6 / 9 o'clock slot | Empty, Date, Battery, Weather icon + temp, Temperature, Next bad weather, Temp over bad weather, Temp beside bad weather, Steps, Heart rate | Date / Temp over bad weather / Empty |
+| 3 / 6 / 9 o'clock slot | Empty, Date, Battery, Weather icon + temp, Temperature, Next bad weather, Temp over bad weather, Temp beside bad weather, Steps, Heart rate, High and low today, Weather icon + temp + high/low | Date / Temp over bad weather / Empty |
 | Quiet Time icon | Yes, No | Yes |
 | Low battery icon | Yes, No | Yes |
 | Low battery at or below | 5–50 % | 20 % |
@@ -40,6 +40,10 @@ An analog watchface for the **Pebble Time 2** and **Pebble Round 2**, built with
   `WED 28`. The weekday follows the watch's language (for example `ONS 28` in Swedish), which
   needs that language pack installed on the watch.
 - **Battery** shows a battery icon and the percentage, in the accent color, red at 10 % or below.
+- **High and low today** shows today's highest temperature beside an up arrow, over the lowest
+  beside a down arrow.
+- **Weather icon + temp + high/low** is the weather slot with today's high and low in a small,
+  muted line under it, for example `14° / 7°`.
 - **Steps** shows a shoe-print icon over today's step count from Pebble Health.
 - **Heart rate** shows a heart over the latest heart rate from Pebble Health. It stays empty when
   there is no reading from the last 15 minutes, for example when the watch is off the wrist or has
@@ -105,6 +109,11 @@ the icons move in to clear them.
   weather on its own between readings.
 - If the last reading is more than 3 hours old (or there is none yet), the weather slots are left
   empty.
+- Today's high and low run from midnight to midnight. The phone keeps what it learns about the
+  day: the latest forecast for the hours still to come, the forecast as it last stood for the
+  hours already past, and the temperature at each reading. So on the first day after
+  installing, the morning before the first reading is missing. After midnight the high and low
+  are hidden until the first reading of the new day.
 - Location: the phone's location, unless a city is set in settings. The city is looked up in the
   phone's language first (so `Göteborg` works on a Swedish phone), then in English. The settings
   page shows which place was found, or that none was.

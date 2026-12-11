@@ -65,7 +65,10 @@
       "QUIET_ICON",
       "BT_ICON",
       "BT_VIBRATE",
-      "FLICK_DETAILS"
+      "FLICK_DETAILS",
+      "WEATHER_HIGH",
+      "WEATHER_LOW",
+      "WEATHER_DAY"
     ],
     "resources": {
       "media": [

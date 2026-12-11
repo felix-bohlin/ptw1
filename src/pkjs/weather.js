@@ -21,6 +21,7 @@ var CONDITION = {
 var COORDS_KEY = 'ptw1-last-coords';
 var GEOCODE_KEY_PREFIX = 'ptw1-geocode:';
 var FORECAST_KEY = 'ptw1-forecast-v2';
+var TODAY_KEY = 'ptw1-today';
 
 // The complete variant adds the chance of precipitation (Nordic region).
 var FORECAST_URL = 'https://api.met.no/weatherapi/locationforecast/2.0/complete';
@@ -401,6 +402,38 @@ function reading(series, nowcast, now) {
   };
 }
 
+// Local midnight starting the day `days` after the one containing `t` (seconds).
+function midnight(t, days) {
+  var d = new Date(t * 1000);
+  return Math.floor(new Date(d.getFullYear(), d.getMonth(), d.getDate() + days).getTime() / 1000);
+}
+
+// Today's high and low, midnight to midnight, in tenths of a degree: from the
+// latest forecast for the hours still to come, the forecast as it last stood
+// for the hours already past, and the temperature at each reading. What is
+// known about today is kept between readings.
+function todayHighLow(series, temp, now) {
+  var day = midnight(now, 0), end = midnight(now, 1);
+  var today = readJSON(TODAY_KEY);
+  if (!today || today.day !== day || !today.hours) {
+    today = { day: day, hours: {} };
+  }
+  series.forEach(function (s) {
+    if (s.t >= day && s.t < end) {
+      today.hours[s.t] = s.temp;
+    }
+  });
+  today.high = typeof today.high === 'number' ? Math.max(today.high, temp) : temp;
+  today.low = typeof today.low === 'number' ? Math.min(today.low, temp) : temp;
+  localStorage.setItem(TODAY_KEY, JSON.stringify(today));
+  var high = today.high, low = today.low;
+  Object.keys(today.hours).forEach(function (t) {
+    high = Math.max(high, today.hours[t]);
+    low = Math.min(low, today.hours[t]);
+  });
+  return { WEATHER_HIGH: Math.round(high * 10), WEATHER_LOW: Math.round(low * 10), WEATHER_DAY: day };
+}
+
 function coordsQuery(coords) {
   return '?lat=' + coords.lat.toFixed(2) + '&lon=' + coords.lon.toFixed(2);
 }
@@ -438,14 +471,21 @@ function forecast(coords, now, onSuccess, onError) {
 }
 
 // Calls onReading({ WEATHER_TEMP: tenths of a degree C, WEATHER_CONDITION,
-// WEATHER_NEXT_CONDITION: 0 for none, WEATHER_NEXT_TIME: when it starts }).
+// WEATHER_NEXT_CONDITION: 0 for none, WEATHER_NEXT_TIME: when it starts,
+// WEATHER_HIGH and WEATHER_LOW: today's, in tenths of a degree C,
+// WEATHER_DAY: the local midnight they belong to }).
 function fetchWeather(city, onReading, onError) {
   locate(city, function (coords) {
     var now = Math.floor(Date.now() / 1000);
     forecast(coords, now, function (entry) {
       function done(nowcast) {
         localStorage.setItem(FORECAST_KEY, JSON.stringify(entry));
-        onReading(reading(entry.series, nowcast, now));
+        var result = reading(entry.series, nowcast, now);
+        var range = todayHighLow(entry.series, result.WEATHER_TEMP / 10, now);
+        Object.keys(range).forEach(function (k) {
+          result[k] = range[k];
+        });
+        onReading(result);
       }
       if (entry.nordic === false) {
         done(null);

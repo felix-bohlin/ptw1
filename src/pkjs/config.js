@@ -39,7 +39,9 @@ var SLOT_KINDS = [
   { value: 6, label: 'Temp over bad weather' },
   { value: 7, label: 'Temp beside bad weather' },
   { value: 8, label: 'Steps' },
-  { value: 9, label: 'Heart rate' }
+  { value: 9, label: 'Heart rate' },
+  { value: 10, label: 'High and low today' },
+  { value: 11, label: 'Weather icon + temp + high/low' }
 ];
 
 var UNITS = [
