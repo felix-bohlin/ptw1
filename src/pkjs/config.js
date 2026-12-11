@@ -207,8 +207,9 @@ function html(s, resolvedCity) {
     'weather complications stay empty.</div>' +
     '<div class="note">Next bad weather looks up to a week ahead for rain, snow or thunder and ' +
     'shows the minutes or hours until it starts, or the weekday if it is a day or more away. ' +
-    'Just the icon while it is happening, and nothing when none is forecast. In Norway, Sweden, ' +
-    'Finland and Denmark the next two hours come from weather radar.</div>' +
+    'Just the icon while it is happening, and nothing when none is forecast. Only rain with at ' +
+    'least a 50% chance counts, and in Norway, Sweden and Finland the next two hours come from ' +
+    'weather radar, leaving out traces too light to feel.</div>' +
     '<div class="note">Weather data from MET Norway (CC BY 4.0). Outside the Nordic countries ' +
     'MET Norway asks apps to fetch a forecast at most every 3 hours.</div></div>' +
     '<button id="save">Save</button>' +

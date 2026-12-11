@@ -62,6 +62,7 @@ the icons move in to clear them.
   ahead to the nearest five (`25m`) within the hour, then hours (`5h`), or the weekday (`FRI`, in
   the watch's language) when it is a day or more away. Only the icon while it is happening, and
   nothing when none is forecast within a week. Fog and clouds don't count; sleet counts as rain.
+  Unlikely or very light rain doesn't count either; see [Weather](#weather).
 - **Temp over bad weather** and **Temp beside bad weather** show the temperature and the forecast
   stacked or on one line.
   With nothing forecast, the temperature is shown alone.
@@ -71,13 +72,17 @@ the icons move in to clear them.
 - Weather data from [MET Norway](https://api.met.no/) (the Norwegian Meteorological Institute),
   under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). It is free and needs no API
   key. The phone fetches it and sends it to the watch.
-  - [Locationforecast](https://api.met.no/weatherapi/locationforecast/2.0/documentation): hourly
-    for about two days, then every 6 hours. It gives the temperature, the condition and the next
-    rain, snow or thunder up to a week ahead.
+  - [Locationforecast](https://api.met.no/weatherapi/locationforecast/2.0/documentation)
+    (`complete`): hourly for about two days, then every 6 hours. It gives the temperature, the
+    condition and the next rain, snow or thunder up to a week ahead. In the Nordic region it also
+    gives the chance of precipitation, and an hour or 6-hour period counts only at a 50% chance
+    or more.
   - [Nowcast](https://api.met.no/weatherapi/nowcast/2.0/documentation): weather radar in 5-minute
-    steps for the next two hours, in Norway, Sweden, Finland and Denmark. Where it covers, it
+    steps for the next two hours, from radars in Norway, Sweden and Finland. Where it covers, it
     decides whether it is raining or snowing now and when it starts within those two hours, so
-    a forecast model's rain or snow that the radar doesn't see is not shown. Rain, snow or
+    a forecast model's rain or snow that the radar doesn't see is not shown. Precipitation counts
+    from the first step where it averages at least 0.2 mm/h over 15 minutes, so a trace that
+    barely wets the ground doesn't, but a short heavy shower does. Rain, snow or
     thunder is taken from Nowcast's symbol, then the forecast's, then the temperature (at or
     below 0 °C is snow).
   - Requests send a `User-Agent` naming the app and this repository, as MET Norway's

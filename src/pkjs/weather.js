@@ -20,15 +20,23 @@ var CONDITION = {
 
 var COORDS_KEY = 'ptw1-last-coords';
 var GEOCODE_KEY_PREFIX = 'ptw1-geocode:';
-var FORECAST_KEY = 'ptw1-forecast';
+var FORECAST_KEY = 'ptw1-forecast-v2';
 
-var FORECAST_URL = 'https://api.met.no/weatherapi/locationforecast/2.0/compact';
+// The complete variant adds the chance of precipitation (Nordic region).
+var FORECAST_URL = 'https://api.met.no/weatherapi/locationforecast/2.0/complete';
 var NOWCAST_URL = 'https://api.met.no/weatherapi/nowcast/2.0/complete';
 // MET Norway's terms require an identifying User-Agent.
 var USER_AGENT = 'PTW1/1.0 github.com/felix-bohlin/ptw1';
 // MET Norway's terms: ask for the same place no more often than this.
 var NORDIC_MIN_AGE_S = 30 * 60;
 var WORLD_MIN_AGE_S = 3 * 60 * 60;
+// A forecast hour's rain, snow or thunder counts only at this chance (%) or
+// more, where MET Norway gives one.
+var MIN_CHANCE = 50;
+// Radar precipitation counts only once it averages this much (tenths of a
+// mm/h) over this many 5-minute steps, so traces too light to feel don't.
+var MIN_RADAR_TENTHS = 2;
+var RADAR_AVERAGE_STEPS = 3;
 
 // MET Norway weather symbols ("lightrainshowers_day", "cloudy", ...).
 // Sleet counts as rain: it is wet, and a snowflake would promise snow.
@@ -245,21 +253,24 @@ function seconds(isoTime) {
   return Math.floor(Date.parse(isoTime) / 1000);
 }
 
-// Locationforecast -> [{ t, temp, symbol, span }], where `symbol` describes the
-// `span` seconds from `t`: hourly for about two days, then six-hourly.
+// Locationforecast -> [{ t, temp, symbol, span, chance }], where `symbol` and
+// `chance` (of precipitation, %, or null) describe the `span` seconds from `t`:
+// hourly for about two days, then six-hourly.
 function parseForecast(data) {
   var series = [];
   var timeseries = (data && data.properties && data.properties.timeseries) || [];
   timeseries.forEach(function (step) {
     var d = step.data || {};
     var details = (d.instant && d.instant.details) || {};
-    var hour = d.next_1_hours && d.next_1_hours.summary;
-    var six = d.next_6_hours && d.next_6_hours.summary;
+    var hourly = d.next_1_hours && d.next_1_hours.summary;
+    var period = hourly ? d.next_1_hours : d.next_6_hours && d.next_6_hours.summary ? d.next_6_hours : null;
+    var chance = period && period.details && period.details.probability_of_precipitation;
     series.push({
       t: seconds(step.time),
       temp: details.air_temperature,
-      symbol: hour ? hour.symbol_code : six ? six.symbol_code : null,
-      span: hour ? 3600 : six ? 6 * 3600 : 0
+      symbol: period ? period.summary.symbol_code : null,
+      span: hourly ? 3600 : period ? 6 * 3600 : 0,
+      chance: typeof chance === 'number' ? chance : null
     });
   });
   return series.filter(function (s) {
@@ -323,19 +334,41 @@ function precipitationAt(series, nowcast, t, temp) {
   return temp <= 0 ? CONDITION.SNOW : CONDITION.RAIN;
 }
 
+// Whether a forecast period's rain, snow or thunder is likely enough to show.
+function likely(step) {
+  return step.chance === null || step.chance === undefined || step.chance >= MIN_CHANCE;
+}
+
+// Whether the radar has precipitation starting at step `i` that is heavy
+// enough to count.
+function radarWetFrom(steps, i) {
+  if (!(steps[i].rate > 0)) {
+    return false;
+  }
+  var tenths = 0;
+  for (var k = i; k < i + RADAR_AVERAGE_STEPS && k < steps.length; k++) {
+    tenths += Math.round(steps[k].rate * 10);
+  }
+  return tenths >= MIN_RADAR_TENTHS * RADAR_AVERAGE_STEPS;
+}
+
 // The watch's reading for `now` (seconds) from the forecast series and,
 // where there is one, the nowcast.
 function reading(series, nowcast, now) {
   var temp = nowcast && typeof nowcast.temp === 'number' ? nowcast.temp : temperatureAt(series, now);
   var radar = !!(nowcast && nowcast.radar && nowcast.steps.length);
-  var current = condition((radar && nowcast.symbol) || stepAt(series, now).symbol);
+  var step = stepAt(series, now);
+  var current = condition((radar && nowcast.symbol) || step.symbol);
+  if (!radar && isBad(current) && !likely(step)) {
+    current = CONDITION.CLOUDY;
+  }
   var next = null;
   var searchFrom = now;
   if (radar) {
     // The radar decides the next two hours, and whether it is wet now.
     var steps = nowcast.steps;
     for (var i = 0; i < steps.length && !next; i++) {
-      if (steps[i].rate > 0) {
+      if (radarWetFrom(steps, i)) {
         next = { condition: precipitationAt(series, nowcast, steps[i].t, temp), time: steps[i].t };
       }
     }
@@ -356,7 +389,7 @@ function reading(series, nowcast, now) {
       break;
     }
     var cond = condition(s.symbol);
-    if (isBad(cond)) {
+    if (isBad(cond) && likely(s)) {
       next = { condition: cond, time: radar ? Math.max(s.t, searchFrom) : s.t };
     }
   }
