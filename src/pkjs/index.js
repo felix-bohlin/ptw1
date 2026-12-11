@@ -305,11 +305,10 @@ Pebble.addEventListener('webviewclosed', function (e) {
   var before = loadSettings();
   var settings = merge(before, received);
   localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
-  var newlyNeeded = usesWeather(settings) && !usesWeather(before);
-  var refetch = newlyNeeded || settings.CITY !== before.CITY ||
-    settings.WEATHER_SOURCE !== before.WEATHER_SOURCE;
   followAppWeather(settings);
-  send(watchSettings(settings), 'settings', refetch ? function () {
+  // Saving the settings also brings the watch's weather up to date, even
+  // during the pause hours.
+  send(watchSettings(settings), 'settings', usesWeather(settings) ? function () {
     updateWeather(true);
   } : null);
   updateComplications(settings);

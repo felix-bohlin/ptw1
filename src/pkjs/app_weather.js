@@ -117,47 +117,56 @@ function isNight(instance, now) {
   return rise < set ? (t < rise || t >= set) : (t >= set && t < rise);
 }
 
-// The next rain or snow the Pebble app forecasts: now, if its current
-// condition is rain or snow; else the first hour after this one that it shows
-// rain or snow for (today's and tomorrow's hours); else the first day after
-// those (up to a week ahead), timed at noon. Null if none.
+// The first hour in [from, to) that the hours show rain or snow for, after
+// the current one (whose weather is the current condition): { condition, time }
+// or null.
+function badHour(hours, now, from, to) {
+  if (!hours) {
+    return null;
+  }
+  var next = hours.start + (Math.floor((now - hours.start) / hours.step) + 1) * hours.step;
+  for (var i = 0; i < hours.values.length; i++) {
+    var t = hours.start + i * hours.step;
+    var cond = condition(hours.values[i], false);
+    if (t >= Math.max(from, next) && t < to && isBad(cond)) {
+      return { condition: cond, time: t };
+    }
+  }
+  return null;
+}
+
+// The next rain or snow the Weather app shows: now, if its current condition
+// is rain or snow; else the first day, up to a week ahead, that its forecast
+// for the day is rain or snow. The day's forecast decides, as in the Weather
+// app: a rainy or snowy hour on a day forecast dry doesn't count. The hours
+// (today's and tomorrow's) only say when it starts that day: at the first such
+// hour, or else at noon. Today counts only while such an hour is still to
+// come. Without day forecasts, the hours alone decide. Null if none.
 function nextBad(instance, current, now) {
   if (isBad(current)) {
     return { condition: current, time: now - now % HOUR };
   }
   var limit = now + FORECAST_DAYS * DAY;
-  // This hour's weather is the current condition, so the hours start with the next.
-  var daysFrom = now;
   var hours = series(instance, 'hourly_condition_code', 'longText');
-  if (hours) {
-    var first = Math.max(0, Math.floor((now - hours.start) / hours.step) + 1);
-    for (var i = first; i < hours.values.length; i++) {
-      var t = hours.start + i * hours.step;
-      var cond = condition(hours.values[i], false);
-      if (t >= limit) {
-        return null;
-      }
-      if (isBad(cond)) {
-        return { condition: cond, time: t };
-      }
-    }
-    daysFrom = Math.max(now, hours.start + hours.values.length * hours.step);
-  }
   var days = series(instance, 'daily_condition_code', 'longText');
-  if (days) {
-    for (var d = 0; d < days.values.length; d++) {
-      var dayStart = days.start + d * days.step;
-      var noon = dayStart + days.step / 2;
-      var dayCond = condition(days.values[d], false);
-      if (dayStart < daysFrom) {
-        continue;  // covered by the hours or the current condition
-      }
-      if (noon >= limit) {
-        return null;
-      }
-      if (isBad(dayCond)) {
-        return { condition: dayCond, time: noon };
-      }
+  if (!days) {
+    return badHour(hours, now, now, limit);
+  }
+  for (var d = 0; d < days.values.length; d++) {
+    var dayStart = days.start + d * days.step, dayEnd = dayStart + days.step;
+    var dayCond = condition(days.values[d], false);
+    if (dayEnd <= now || !isBad(dayCond)) {
+      continue;
+    }
+    if (dayStart + days.step / 2 >= limit) {
+      return null;  // a week ahead, as the noon its time would be
+    }
+    var hour = badHour(hours, now, Math.max(now, dayStart), dayEnd);
+    if (hour) {
+      return { condition: dayCond, time: hour.time };
+    }
+    if (dayStart > now) {
+      return { condition: dayCond, time: dayStart + days.step / 2 };
     }
   }
   return null;

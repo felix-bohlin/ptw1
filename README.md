@@ -119,11 +119,12 @@ The phone gets the weather and sends it to the watch. **Weather from** picks whe
   unit the Pebble app is set to and are converted to PTW1's. Between the sunset and sunrise the
   Pebble app gives, clear and partly cloudy skies get their night icons.
 - **Next bad weather** is rain or snow now if the Weather app's current condition is rain or snow.
-  Otherwise it is the first hour after this one that the Pebble app's hourly forecast shows rain
-  or snow for (it covers today and tomorrow), counted from the start of that hour; and after
-  those hours, the first day it shows rain or snow for, at noon, up to a week ahead. The forecast
-  for the current hour doesn't count, so the watch doesn't say it is raining while the Weather
-  app says it isn't. The Pebble app's conditions have no thunder or fog.
+  Otherwise it is the first day, up to a week ahead, that the Weather app forecasts rain or snow
+  for. The day's forecast decides, as in the Weather app: an hour of snow in the hourly forecast
+  on a day forecast partly cloudy doesn't count. The hourly forecast (today and tomorrow) only
+  says when it starts that day, from its first rainy or snowy hour; without one, noon. Today
+  counts only while such an hour is still to come, after the current one (whose weather is the
+  current condition). The Pebble app's conditions have no thunder or fog.
 - The phone passes the weather on whenever the Pebble app's changes, as well as when the watch
   asks.
 - It needs the Pebble app's **plugins**, a preview that is off until you turn it on in the
@@ -174,7 +175,8 @@ The phone gets the weather and sends it to the watch. **Weather from** picks whe
 ### Either way
 
 - The watch asks for a new reading every 30 minutes while the phone is connected. Nothing is
-  fetched when no slot shows weather, or during the pause hours. It counts down to the next bad
+  fetched when no slot shows weather, or during the pause hours, except when you save the
+  settings. It counts down to the next bad
   weather on its own between readings.
 - If the last reading is more than 3 hours old (or there is none yet), the weather slots are left
   empty.

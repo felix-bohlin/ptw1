@@ -227,7 +227,7 @@ function sourceNote(s, status) {
   }
   if (status.paused) {
     text += ' Weather updates are paused at this hour, so the watch keeps the weather it had ' +
-      'before the pause.';
+      'before the pause, until you save.';
   }
   return '<div class="note">' + text + '</div>';
 }
@@ -297,8 +297,9 @@ function html(s, resolvedCity, weatherStatus) {
     'needs plugins, a preview you turn on in the Pebble app\'s settings; until then the ' +
     'weather complications stay empty.</div>' +
     sourceNote(s, weatherStatus) +
-    '<div class="note">Next bad weather is the rain or snow the Weather app shows now, or else ' +
-    'for the next hour or day, up to a week ahead.</div></div>' +
+    '<div class="note">Next bad weather is the next day, up to a week ahead, that the Weather ' +
+    'app forecasts rain or snow for, from that day\'s first rainy or snowy hour if it has ' +
+    'one; or the rain or snow now, if the Weather app shows it.</div></div>' +
     '<div id="source1">' +
     '<div class="row"><span>City</span><input type="text" name="CITY" placeholder="Phone location" value="' +
     escapeHtml(s.CITY) + '"></div>' +
@@ -314,8 +315,9 @@ function html(s, resolvedCity, weatherStatus) {
     '<div class="row"><span>From</span>' + hours('WEATHER_PAUSE_START', pauseStart) + '</div>' +
     '<div class="row"><span>To</span>' + hours('WEATHER_PAUSE_END', pauseEnd) + '</div>' +
     '</div>' +
-    '<div class="note">Updates every 30 minutes, but not during the pause hours. After 3 hours ' +
-    'without one the weather complications stay empty.</div></div>' +
+    '<div class="note">Updates every 30 minutes, but not during the pause hours. Saving these ' +
+    'settings updates it straight away. After 3 hours without an update the weather ' +
+    'complications stay empty.</div></div>' +
     '<button id="save">Save</button>' +
     '<script>' + SCRIPT + '</script></body></html>';
 }

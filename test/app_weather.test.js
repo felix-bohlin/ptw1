@@ -133,7 +133,7 @@ test('maps each condition code; the night ones between sunset and sunrise', () =
   assert.equal(appWeather.reading(noSun, night).WEATHER_CONDITION, C.CLEAR_DAY);
 });
 
-test('next bad weather is the first rain or snow hour after this one', () => {
+test('without day forecasts, next bad weather is the first rain or snow hour after this one', () => {
   // It is 10:20 and cloudy. The forecast for this hour said light rain, but
   // the Weather app's current condition decides the present.
   const hours = hoursWith({ 10: 'light_rain', 13: 'light_snow', 14: 'heavy_rain' });
@@ -161,15 +161,41 @@ test('rain or snow now when the Weather app says so', () => {
   assert.equal(later.WEATHER_NEXT_TIME, r.WEATHER_NEXT_TIME);
 });
 
+test('the day forecasts decide, as in the Weather app', () => {
+  // Just after midnight. The hours show snow at 07:00 today, but today is
+  // forecast partly cloudy: the Weather app shows snow on Sunday, and so does
+  // the watch, from Sunday's first snowy hour.
+  const now = at(12, 0, 41);
+  const day = at(12, 0);
+  const hours = hoursWith({ 7: 'light_snow', 30: 'light_snow', 31: 'heavy_snow' });
+  const days = ['partly_cloudy', 'light_snow', 'cloudy'];
+  const r = appWeather.reading(place({ day, hours, days, code: 'partly_cloudy' }), now);
+  assert.equal(r.WEATHER_NEXT_CONDITION, C.SNOW);
+  assert.equal(r.WEATHER_NEXT_TIME, at(13, 6));
+});
+
+test('the first rainy or snowy hour of a rainy or snowy day says when it starts', () => {
+  const hours = hoursWith({ 8: 'light_snow', 15: 'heavy_rain' });
+  const r = appWeather.reading(place({ hours, days: ['light_rain', 'cloudy'] }), at(11, 10, 20));
+  assert.equal(r.WEATHER_NEXT_CONDITION, C.RAIN);   // the day's, as the Weather app shows it
+  assert.equal(r.WEATHER_NEXT_TIME, at(11, 15));
+  // Today's rain is over if no rainy hour is left: then the next rainy day.
+  const later = appWeather.reading(place({ hours, days: ['light_rain', 'cloudy', 'light_snow'] }),
+    at(11, 18));
+  assert.equal(later.WEATHER_NEXT_CONDITION, C.SNOW);
+  assert.equal(later.WEATHER_NEXT_TIME, at(13, 12));
+});
+
 test('after the hours, the next rain or snow day at noon, up to a week ahead', () => {
   const days = ['cloudy', 'cloudy', 'sun', 'heavy_snow', 'cloudy', 'cloudy', 'cloudy'];
   const r = appWeather.reading(place({ hours: hoursWith({}), days }), at(11, 10));
   assert.equal(r.WEATHER_NEXT_CONDITION, C.SNOW);
   assert.equal(r.WEATHER_NEXT_TIME, at(14, 12));
-  // Days the hours cover go by the hours: no rain in them means none.
-  const covered = appWeather.reading(place({ hours: hoursWith({}), days: ['light_rain', 'light_rain'] }),
+  // A day forecast rainy counts even if none of its hours is: at noon.
+  const dryHours = appWeather.reading(place({ hours: hoursWith({}), days: ['light_rain', 'light_rain'] }),
     at(11, 10));
-  assert.equal(covered.WEATHER_NEXT_CONDITION, C.UNKNOWN);
+  assert.equal(dryHours.WEATHER_NEXT_CONDITION, C.RAIN);
+  assert.equal(dryHours.WEATHER_NEXT_TIME, at(12, 12));
   // Not past a week.
   const far = ['cloudy', 'cloudy', 'cloudy', 'cloudy', 'cloudy', 'cloudy', 'cloudy', 'light_rain'];
   assert.equal(appWeather.reading(place({ hours: hoursWith({}), days: far }), at(11, 10))
@@ -435,6 +461,8 @@ test('during the pause hours nothing is sent, but the settings page still knows'
   assert.equal(p.sent.length, 0);
   assert.equal(p.status().source, 'app');
   assert.match(p.settingsLine(), /Weather updates are paused at this hour/);
-  p.handlers.appmessage({ payload: { WEATHER_REQUEST: 1 } });   // the watch asks anyway: answered
+  p.handlers.webviewclosed({ response: JSON.stringify({}) });   // saving the settings: sent
   assert.equal(p.weather().length, 1);
+  p.handlers.appmessage({ payload: { WEATHER_REQUEST: 1 } });   // the watch asks anyway: answered
+  assert.equal(p.weather().length, 2);
 });
