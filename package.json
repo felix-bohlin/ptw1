@@ -64,7 +64,8 @@
       "MINUTE_TICKS",
       "QUIET_ICON",
       "BT_ICON",
-      "BT_VIBRATE"
+      "BT_VIBRATE",
+      "FLICK_DETAILS"
     ],
     "resources": {
       "media": [

@@ -46,7 +46,11 @@ static Layer *s_canvas;
 
 static Settings s_settings;
 static struct tm s_now;
-static bool s_show_seconds;
+static bool s_show_seconds;  // the second hand: backlight on, or a wrist flick
+static bool s_backlight_on;
+static bool s_flicked;       // showing details for a few seconds after a flick
+static AppTimer *s_flick_timer;
+static bool s_flick_subscribed;
 static BatteryChargeState s_battery;
 static WeatherReading s_weather;
 static time_t s_last_weather_request;
@@ -772,6 +776,15 @@ static void update_forecast_text(void) {
   if (ahead <= 0) {
     return;
   }
+  // After a wrist flick: the clock time it starts, if it is today or tonight.
+  if (s_flicked && ahead < 24 * 60 * 60) {
+    strftime(s_forecast_text, sizeof(s_forecast_text), clock_is_24h_style() ? "%H:%M" : "%I:%M",
+             localtime(&start));
+    if (s_forecast_text[0] == '0' && !clock_is_24h_style()) {
+      memmove(s_forecast_text, s_forecast_text + 1, strlen(s_forecast_text));
+    }
+    return;
+  }
   // Within the hour the radar gives the time to a few minutes: show it to the
   // nearest five.
   if (ahead < 55 * 60) {
@@ -837,17 +850,65 @@ static void battery_handler(BatteryChargeState state) {
   layer_mark_dirty(s_canvas);
 }
 
-#if defined(HAS_BACKLIGHT_SERVICE)
-static void backlight_handler(bool on) {
-  if (on == s_show_seconds) {
+// Shows or hides the second hand to match the backlight and a wrist flick.
+static void update_second_hand(void) {
+  bool show = s_backlight_on || s_flicked;
+  if (show == s_show_seconds) {
     return;
   }
-  s_show_seconds = on;
+  s_show_seconds = show;
   subscribe_ticks();
   refresh_time();  // the next tick could be up to a minute away
   layer_mark_dirty(s_canvas);
 }
+
+#if defined(HAS_BACKLIGHT_SERVICE)
+static void backlight_handler(bool on) {
+  s_backlight_on = on;
+  update_second_hand();
+}
 #endif
+
+#define FLICK_DETAILS_MS 5000
+
+static void set_flicked(bool flicked) {
+  s_flicked = flicked;
+  update_second_hand();
+  update_forecast_text();
+  layer_mark_dirty(s_canvas);
+}
+
+static void flick_timer_fired(void *context) {
+  s_flick_timer = NULL;
+  set_flicked(false);
+}
+
+// A wrist flick: show the details for a few seconds (from the latest flick).
+static void accel_tap_handler(AccelAxisType axis, int32_t direction) {
+  if (!s_flick_timer || !app_timer_reschedule(s_flick_timer, FLICK_DETAILS_MS)) {
+    s_flick_timer = app_timer_register(FLICK_DETAILS_MS, flick_timer_fired, NULL);
+  }
+  set_flicked(true);
+}
+
+// Listens for wrist flicks only while the setting is on.
+static void update_flick_subscription(void) {
+  bool want = s_settings.flick_details;
+  if (want == s_flick_subscribed) {
+    return;
+  }
+  s_flick_subscribed = want;
+  if (want) {
+    accel_tap_service_subscribe(accel_tap_handler);
+    return;
+  }
+  accel_tap_service_unsubscribe();
+  if (s_flick_timer) {
+    app_timer_cancel(s_flick_timer);
+    s_flick_timer = NULL;
+  }
+  set_flicked(false);
+}
 
 // The phone connected or disconnected: update the corner icon, and buzz on a
 // disconnect if asked to, unless Quiet Time is on.
@@ -916,6 +977,7 @@ static bool receive_settings(DictionaryIterator *iter) {
     { MESSAGE_KEY_QUIET_ICON, &s_settings.quiet_icon },
     { MESSAGE_KEY_BT_ICON, &s_settings.bt_icon },
     { MESSAGE_KEY_BT_VIBRATE, &s_settings.bt_vibrate },
+    { MESSAGE_KEY_FLICK_DETAILS, &s_settings.flick_details },
   };
   bool found = false;
   for (size_t i = 0; i < ARRAY_LENGTH(fields); i++) {
@@ -930,6 +992,7 @@ static bool receive_settings(DictionaryIterator *iter) {
     settings_save(&s_settings);
     update_weather_text();  // units may have changed
     update_health_text();   // a slot may now show steps or heart rate
+    update_flick_subscription();
   }
   return found;
 }
@@ -987,10 +1050,12 @@ static void init(void) {
   });
 
 #if defined(HAS_BACKLIGHT_SERVICE)
-  s_show_seconds = light_is_on();
+  s_backlight_on = light_is_on();
+  s_show_seconds = s_backlight_on;
   backlight_service_subscribe(backlight_handler);
 #endif
   subscribe_ticks();
+  update_flick_subscription();
 
   unobstructed_area_service_subscribe((UnobstructedAreaHandlers){
     .change = unobstructed_change,
@@ -1009,6 +1074,9 @@ static void deinit(void) {
 #if defined(HAS_BACKLIGHT_SERVICE)
   backlight_service_unsubscribe();
 #endif
+  if (s_flick_subscribed) {
+    accel_tap_service_unsubscribe();
+  }
   window_destroy(s_window);
 }
 

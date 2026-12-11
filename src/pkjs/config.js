@@ -136,7 +136,7 @@ var SCRIPT =
   'document.querySelector("select[name=PAUSE]").addEventListener("change",showPause);showPause();' +
   'document.getElementById("save").addEventListener("click",function(){' +
   'var keys=["STYLE","THEME","ACCENT","MINUTE_TICKS","SLOT3","SLOT6","SLOT9","QUIET_ICON","BATT_CORNER",' +
-  '"BATT_THRESHOLD","BT_ICON","BT_VIBRATE","UNITS","WEATHER_PAUSE_START","WEATHER_PAUSE_END"],out={};' +
+  '"BATT_THRESHOLD","BT_ICON","BT_VIBRATE","FLICK_DETAILS","UNITS","WEATHER_PAUSE_START","WEATHER_PAUSE_END"],out={};' +
   'keys.forEach(function(k){var v=val(k);if(v!==undefined&&!isNaN(v))out[k]=v});' +
   'if(!val("PAUSE")){out.WEATHER_PAUSE_START=0;out.WEATHER_PAUSE_END=0}' +
   'out.CITY=document.querySelector("input[name=CITY]").value.trim();' +
@@ -167,7 +167,11 @@ function html(s, resolvedCity) {
     '<h1>PTW1</h1>' +
     '<h2>Look</h2><div class="card">' + radios('STYLE', STYLES, s.STYLE) +
     '<div class="row"><span>Minute ticks</span>' + select('MINUTE_TICKS', YES_NO, s.MINUTE_TICKS) +
-    '</div></div>' +
+    '</div>' +
+    '<div class="row"><span>Wrist flick details</span>' +
+    select('FLICK_DETAILS', YES_NO, s.FLICK_DETAILS) + '</div>' +
+    '<div class="note">A flick of the wrist shows the second hand and the clock time of the next ' +
+    'rain, snow or thunder (instead of the time until it) for 5 seconds.</div></div>' +
     '<h2>Accent color</h2><div class="card">' + swatches(s.ACCENT) +
     '<div class="note">Used for the minute hand and the weekday.</div></div>' +
     '<h2>Background</h2><div class="card">' + radios('THEME', THEMES, s.THEME) + '</div>' +

@@ -1,7 +1,7 @@
 #include "settings.h"
 
 #define SETTINGS_PERSIST_KEY 1
-#define SETTINGS_VERSION 5
+#define SETTINGS_VERSION 6
 
 // Size of the struct each version stored; fields after that keep their defaults.
 static const size_t VERSION_SIZE[SETTINGS_VERSION + 1] = {
@@ -9,7 +9,8 @@ static const size_t VERSION_SIZE[SETTINGS_VERSION + 1] = {
   [2] = offsetof(Settings, battery_corner),
   [3] = offsetof(Settings, minute_ticks),
   [4] = offsetof(Settings, quiet_icon),
-  [5] = sizeof(Settings),
+  [5] = offsetof(Settings, flick_details),
+  [6] = sizeof(Settings),
 };
 
 #define BATTERY_THRESHOLD_MIN 5
@@ -31,6 +32,7 @@ void settings_defaults(Settings *s) {
     .quiet_icon = 1,
     .bt_icon = 0,
     .bt_vibrate = 0,
+    .flick_details = 0,
   };
 }
 
@@ -64,6 +66,7 @@ void settings_sanitize(Settings *s) {
   s->quiet_icon = s->quiet_icon ? 1 : 0;
   s->bt_icon = s->bt_icon ? 1 : 0;
   s->bt_vibrate = s->bt_vibrate ? 1 : 0;
+  s->flick_details = s->flick_details ? 1 : 0;
   if (s->battery_threshold < BATTERY_THRESHOLD_MIN) {
     s->battery_threshold = BATTERY_THRESHOLD_MIN;
   } else if (s->battery_threshold > BATTERY_THRESHOLD_MAX) {
