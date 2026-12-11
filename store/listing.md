@@ -44,7 +44,9 @@ First release.
 ## Permissions and privacy
 
 - **Location**: sent only to MET Norway (api.met.no), rounded to about 1 km, to get the weather.
-  Not used when no complication shows weather, or when you set a city and it is found.
+  Not used when no complication shows weather, or when you set a city and it is found. MET Norway
+  keeps your phone's IP address and the coordinates in its access logs, stored in Oslo, Norway;
+  see its privacy policy: https://www.met.no/en/About-us/privacy
 - **Internet**: only api.met.no (weather) and geocoding-api.open-meteo.com (looking up the city you
   type).
 - **Health**: steps and heart rate, read on the watch and never sent anywhere. Only used if you

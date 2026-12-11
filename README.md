@@ -82,11 +82,15 @@ the icons move in to clear them.
     below 0 °C is snow).
   - Requests send a `User-Agent` naming the app and this repository, as MET Norway's
     [terms](https://api.met.no/doc/TermsOfService) require. Coordinates are rounded to 2 decimals
-    (about 1 km).
+    (about 1 km). MET Norway keeps the phone's IP address and the coordinates in its access logs
+    ([privacy policy](https://www.met.no/en/About-us/privacy)).
   - The phone reuses a forecast until MET Norway's `Expires` time, and for at least 30 minutes in
-    the Nordic countries or 3 hours elsewhere, as the terms ask. Outside the Nordics the watch
-    still asks every 30 minutes but gets the same forecast for 3 hours; the countdown to the next
-    rain still runs on the watch.
+    the Nordic countries or 3 hours elsewhere, as the terms ask. After that it asks with
+    `If-Modified-Since`, and an unchanged forecast comes back as a short `304` instead of the
+    whole forecast. Outside the Nordics the watch still asks every 30 minutes but gets the same
+    forecast for 3 hours; the countdown to the next rain still runs on the watch.
+  - A `203` reply means MET Norway is retiring that version of the service. The data is still
+    used, and the phone app's log gets a warning.
 - The watch asks for a new reading every 30 minutes while the phone is connected. Nothing is
   fetched when no slot shows weather, or during the pause hours. It counts down to the next bad
   weather on its own between readings.

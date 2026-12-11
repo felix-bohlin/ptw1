@@ -63,9 +63,19 @@ function condition(symbol) {
 }
 
 // Calls onSuccess(data, xhr) with the parsed JSON, or onError(message, status).
-function getJSON(url, onSuccess, onError) {
+// With `lastModified` (an earlier Last-Modified header), asks for the data only
+// if it changed since, and calls onSuccess(null, xhr) if it hasn't.
+function getJSON(url, onSuccess, onError, lastModified) {
   var xhr = new XMLHttpRequest();
   xhr.onload = function () {
+    if (xhr.status === 304 && lastModified) {
+      onSuccess(null, xhr);
+      return;
+    }
+    if (xhr.status === 203) {
+      // MET Norway's sign that this version of the product is being retired.
+      console.log('PTW1: ' + url.split('?')[0] + ' is deprecated (HTTP 203)');
+    }
     if (xhr.status < 200 || xhr.status >= 300) {
       onError('HTTP ' + xhr.status, xhr.status);
       return;
@@ -90,7 +100,18 @@ function getJSON(url, onSuccess, onError) {
       // A runtime that refuses to set it sends its own.
     }
   }
+  if (lastModified) {
+    xhr.setRequestHeader('If-Modified-Since', lastModified);
+  }
   xhr.send();
+}
+
+function responseHeader(xhr, name) {
+  try {
+    return xhr.getResponseHeader(name) || null;
+  } catch (e) {
+    return null;
+  }
 }
 
 function readJSON(key) {
@@ -353,37 +374,34 @@ function coordsQuery(coords) {
 
 // The forecast for `coords`, reusing the last one while MET Norway asks us to:
 // until its Expires time, and at least 30 minutes in the Nordic countries or
-// 3 hours elsewhere. Calls onSuccess(cacheEntry).
+// 3 hours elsewhere. After that it is downloaded again only if it changed.
+// Calls onSuccess(cacheEntry).
 function forecast(coords, now, onSuccess, onError) {
   var key = coordsQuery(coords);
   var cached = readJSON(FORECAST_KEY);
-  if (cached && cached.key === key) {
-    var minAge = cached.nordic === false ? WORLD_MIN_AGE_S : NORDIC_MIN_AGE_S;
-    if (now < Math.max(cached.expires || 0, cached.fetched + minAge) && now >= cached.fetched) {
-      onSuccess(cached);
+  var previous = cached && cached.key === key && cached.series ? cached : null;
+  if (previous) {
+    var minAge = previous.nordic === false ? WORLD_MIN_AGE_S : NORDIC_MIN_AGE_S;
+    if (now < Math.max(previous.expires || 0, previous.fetched + minAge) && now >= previous.fetched) {
+      onSuccess(previous);
       return;
     }
   }
   getJSON(FORECAST_URL + key, function (data, xhr) {
-    var series = parseForecast(data);
+    var series = data ? parseForecast(data) : previous.series;
     if (!series.length) {
       onError('unexpected response');
       return;
     }
-    var expires = null;
-    try {
-      expires = Math.floor(Date.parse(xhr.getResponseHeader('Expires')) / 1000) || null;
-    } catch (e) {
-      expires = null;
-    }
     onSuccess({
       key: key,
       fetched: now,
-      expires: expires,
-      nordic: cached && cached.key === key ? cached.nordic : null,
+      expires: Math.floor(Date.parse(responseHeader(xhr, 'Expires')) / 1000) || null,
+      lastModified: responseHeader(xhr, 'Last-Modified') || (data ? null : previous.lastModified),
+      nordic: previous ? previous.nordic : null,
       series: series
     });
-  }, onError);
+  }, onError, previous && previous.lastModified);
 }
 
 // Calls onReading({ WEATHER_TEMP: tenths of a degree C, WEATHER_CONDITION,
