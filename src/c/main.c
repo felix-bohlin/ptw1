@@ -168,21 +168,9 @@ static GColor color_accent(void) {
 #endif
 }
 
-// The accent toned down for the corner icons: the chosen accent a third of the
-// way toward black. Quieter than the accent on a dark background; on a light one
-// a paler tint would all but vanish, so it is darker and duller instead. (With
-// the pale accents above, on light it is the same as the accent.)
-static GColor color_muted_accent(void) {
-#if defined(PBL_COLOR)
-  return darker((GColor){ .argb = s_settings.accent_argb });
-#else
-  return color_fg();
-#endif
-}
-
-// Secondary text, such as today's high and low under the weather: a gray that
-// stays readable on either background whatever the accent (a toned-down accent
-// is too dark to read on black with red or violet).
+// The corner icons and today's high and low under the weather: a gray, quieter
+// than the hands and slots but readable on either background whatever the
+// accent (a toned-down accent is too dark to see on black with red or violet).
 static GColor color_secondary(void) {
   return PBL_IF_COLOR_ELSE(s_settings.theme == THEME_LIGHT ? GColorDarkGray : GColorLightGray,
                            color_fg());
@@ -449,8 +437,8 @@ static void draw_battery_corner(GContext *ctx, const Face *f) {
   GPoint c = corner_point(f, true, false);
   int16_t body_w = px(f, 14), body_h = px(f, 8), nub_w = px(f, 2);
   GRect body = GRect(c.x - (body_w + nub_w) / 2, c.y - body_h / 2, body_w, body_h);
-  // Muted like the other corner icons, but red when critical.
-  GColor color = percent <= BATTERY_CRITICAL_PERCENT ? color_alert() : color_muted_accent();
+  // Gray like the other corner icons, but red when critical.
+  GColor color = percent <= BATTERY_CRITICAL_PERCENT ? color_alert() : color_secondary();
   draw_battery_icon(ctx, body, nub_w, percent, color);
 }
 
@@ -460,7 +448,7 @@ static void draw_quiet_corner(GContext *ctx, const Face *f) {
     return;
   }
   weather_draw_icon(ctx, WEATHER_CLEAR_NIGHT, corner_point(f, false, false),
-                    corner_icon_half(f), color_muted_accent(), color_bg());
+                    corner_icon_half(f), color_secondary(), color_bg());
 }
 
 // A crossed-out Bluetooth symbol in the bottom left while the phone is
@@ -470,7 +458,7 @@ static void draw_connection_corner(GContext *ctx, const Face *f) {
     return;
   }
   icon_draw_bluetooth_off(ctx, corner_point(f, false, true), corner_icon_half(f),
-                     color_muted_accent(), color_bg());
+                     color_secondary(), color_bg());
 }
 
 // --- Weather
