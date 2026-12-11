@@ -11,7 +11,8 @@ An analog watchface for the **Pebble Time 2** and **Pebble Round 2**, built with
   even when the backlight stays off, as in daylight. Off by default.
 - Three optional complication slots at 3, 6 and 9 o'clock: date, battery, weather, temperature,
   the next bad weather, today's high and low, steps, heart rate, or readings you pick in the
-  Pebble app.
+  Pebble app. The weather is the same as in the watch's Weather app, or MET Norway's if you
+  prefer.
 - Small corner icons: a moon during Quiet Time (top left), a battery when it runs low (top right)
   and a crossed-out Bluetooth symbol when the phone is disconnected (bottom left, off by
   default), with an optional buzz on disconnect.
@@ -34,7 +35,8 @@ An analog watchface for the **Pebble Time 2** and **Pebble Round 2**, built with
 | Phone disconnected icon | Yes, No | No |
 | Buzz on disconnect | Yes, No | No |
 | Weather units | °C, °F | °C |
-| Weather city | Any city, or empty for the phone's location | Empty |
+| Weather from | Pebble app, MET Norway | Pebble app |
+| Weather city (MET Norway) | Any city, or empty for the phone's location | Empty |
 | Pause weather updates | Off, or a from/to hour range | Off |
 
 - On the light background, the accent colors paler than the default (Yellow, Cyan, Mint Green,
@@ -77,7 +79,7 @@ the icons move in to clear them.
   ahead to the nearest five (`25m`) within the hour, then hours (`5h`), or the weekday (`FRI`, in
   the watch's language) when it is a day or more away. Only the icon while it is happening, and
   nothing when none is forecast within a week. Fog and clouds don't count; sleet counts as rain.
-  Unlikely or very light rain doesn't count either; see [Weather](#weather).
+  Which forecasts count depends on where the weather comes from; see [Weather](#weather).
 - **Temp over bad weather** and **Temp beside bad weather** show the temperature and the forecast
   stacked or on one line.
   With nothing forecast, the temperature is shown alone.
@@ -103,9 +105,37 @@ isn't installed) are skipped.
 
 ## Weather
 
+The phone gets the weather and sends it to the watch. **Weather from** picks where it gets it.
+
+### From the Pebble app (the default)
+
+- The same weather, for the same place, as the watch's own Weather app. The Pebble app fetches
+  that for the watch (from its weather service, or from the weather plugin chosen in its
+  settings) and shares it with watchfaces through its plugin API, as `weather/location`. PTW1
+  reads it from the Pebble app's built-in weather plugin, which serves exactly what the Weather
+  app shows and fetches nothing of its own, so PTW1 makes no weather requests of its own either.
+- The place is the first of the Pebble app's weather locations, the one the Weather app opens on.
+- The temperature, condition, and today's high and low are the Weather app's. They arrive in the
+  unit the Pebble app is set to and are converted to PTW1's. Between the sunset and sunrise the
+  Pebble app gives, clear and partly cloudy skies get their night icons.
+- **Next bad weather** is rain or snow now if the Weather app's current condition is rain or snow.
+  Otherwise it is the first hour after this one that the Pebble app's hourly forecast shows rain
+  or snow for (it covers today and tomorrow), counted from the start of that hour; and after
+  those hours, the first day it shows rain or snow for, at noon, up to a week ahead. The forecast
+  for the current hour doesn't count, so the watch doesn't say it is raining while the Weather
+  app says it isn't. The Pebble app's conditions have no thunder or fog.
+- The phone passes the weather on whenever the Pebble app's changes, as well as when the watch
+  asks.
+- It needs the Pebble app's **plugins**, a preview that is off until you turn it on in the
+  Pebble app's settings. Until then, or if the Pebble app has no weather locations, doesn't let
+  PTW1 read them or doesn't answer within 20 seconds, the weather comes from MET Norway instead.
+  The settings page says which it is and why.
+
+### From MET Norway
+
 - Weather data from [MET Norway](https://api.met.no/) (the Norwegian Meteorological Institute),
   under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). It is free and needs no API
-  key. The phone fetches it and sends it to the watch.
+  key.
   - [Locationforecast](https://api.met.no/weatherapi/locationforecast/2.0/documentation)
     (`complete`): hourly for about two days, then every 6 hours. It gives the temperature, the
     condition and the next rain, snow or thunder up to a week ahead. In the Nordic region it also
@@ -130,11 +160,6 @@ isn't installed) are skipped.
     forecast for 3 hours; the countdown to the next rain still runs on the watch.
   - A `203` reply means MET Norway is retiring that version of the service. The data is still
     used, and the phone app's log gets a warning.
-- The watch asks for a new reading every 30 minutes while the phone is connected. Nothing is
-  fetched when no slot shows weather, or during the pause hours. It counts down to the next bad
-  weather on its own between readings.
-- If the last reading is more than 3 hours old (or there is none yet), the weather slots are left
-  empty.
 - Today's high and low run from midnight to midnight. The phone keeps what it learns about the
   day: the latest forecast for the hours still to come, the forecast as it last stood for the
   hours already past, and the temperature at each reading. So on the first day after
@@ -144,9 +169,18 @@ isn't installed) are skipped.
   phone's language first (so `Göteborg` works on a Swedish phone), then in English. The settings
   page shows which place was found, or that none was.
 - City lookup uses [Open-Meteo's geocoding](https://open-meteo.com/en/docs/geocoding-api).
+
+### Either way
+
+- The watch asks for a new reading every 30 minutes while the phone is connected. Nothing is
+  fetched when no slot shows weather, or during the pause hours. It counts down to the next bad
+  weather on its own between readings.
+- If the last reading is more than 3 hours old (or there is none yet), the weather slots are left
+  empty.
 - The app declares the `Location` permission and Internet access to `api.met.no` and
   `geocoding-api.open-meteo.com` in `usesPermissions`; the Pebble phone app refuses anything
-  else. It also declares `Health`, for the steps and heart rate complications.
+  else. The Pebble app's weather also needs `Location`. The app declares `Health` too, for the
+  steps and heart rate complications.
 
 ## Platforms
 
@@ -186,7 +220,8 @@ node --test test/*.test.js
 They feed `src/pkjs/weather.js` recorded MET Norway responses (`test/fixtures/`, from 11 December
 2026) and made-up ones: radar rain and traces, chances of precipitation, places outside the
 Nordics, caching, `If-Modified-Since` and the `203` and `429` replies. `src/pkjs/complications.js`
-is tested against a fake of the Pebble app's plugin API.
+and `src/pkjs/app_weather.js` are tested against a fake of the Pebble app's plugin API, and so is
+how `src/pkjs/index.js` falls back to MET Norway.
 
 The emulator's phone side has the plugin API too, with sample readings (Palo Alto's weather, a
 phone at 87 %, a "Design review" event). To try other readings, point `PYPKJS_PLUGIN_FIXTURES` at a
@@ -215,7 +250,9 @@ commands to publish.
   kept across restarts, and drawing their icons.
 - `src/pkjs/index.js`: opens the settings page, sends settings and weather readings to the watch.
 - `src/pkjs/weather.js`: location, city lookup and the MET Norway requests.
+- `src/pkjs/app_weather.js`: reads the Pebble app's weather through its plugin API.
 - `src/pkjs/complications.js`: reads the Pebble app's Complications list through its plugin API
   and sends the readings to the watch.
 - `test/weather.test.js`: tests for `weather.js`; `test/fixtures/`: recorded MET Norway responses.
 - `test/complications.test.js`: tests for `complications.js`.
+- `test/app_weather.test.js`: tests for `app_weather.js` and for choosing the weather source.

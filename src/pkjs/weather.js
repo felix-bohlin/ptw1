@@ -507,6 +507,7 @@ function fetchWeather(city, onReading, onError) {
 }
 
 module.exports = {
+  CONDITION: CONDITION,
   fetch: fetchWeather,
   resolvedCity: resolvedCity
 };

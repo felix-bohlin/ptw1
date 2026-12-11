@@ -52,6 +52,12 @@ var UNITS = [
   { value: 1, label: '\u00B0F' }
 ];
 
+// Values match the WEATHER_SOURCE setting in index.js.
+var SOURCES = [
+  { value: 0, label: 'Pebble app' },
+  { value: 1, label: 'MET Norway' }
+];
+
 var YES_NO = [
   { value: 0, label: 'No' },
   { value: 1, label: 'Yes' }
@@ -139,15 +145,46 @@ var SCRIPT =
   'return e?parseInt(e.value,10):undefined}' +
   'function showPause(){document.getElementById("pausehours").style.display=val("PAUSE")?"":"none"}' +
   'document.querySelector("select[name=PAUSE]").addEventListener("change",showPause);showPause();' +
+  'function showSource(){var s=val("WEATHER_SOURCE");' +
+  'document.getElementById("source0").style.display=s===0?"":"none";' +
+  'document.getElementById("source1").style.display=s===1?"":"none"}' +
+  'document.querySelector("select[name=WEATHER_SOURCE]").addEventListener("change",showSource);showSource();' +
   'document.getElementById("save").addEventListener("click",function(){' +
   'var keys=["STYLE","THEME","ACCENT","MINUTE_TICKS","SLOT3","SLOT6","SLOT9","QUIET_ICON","BATT_CORNER",' +
-  '"BATT_THRESHOLD","BT_ICON","BT_VIBRATE","FLICK_DETAILS","UNITS","WEATHER_PAUSE_START","WEATHER_PAUSE_END"],out={};' +
+  '"BATT_THRESHOLD","BT_ICON","BT_VIBRATE","FLICK_DETAILS","UNITS","WEATHER_PAUSE_START","WEATHER_PAUSE_END",' +
+  '"WEATHER_SOURCE"],out={};' +
   'keys.forEach(function(k){var v=val(k);if(v!==undefined&&!isNaN(v))out[k]=v});' +
   'if(!val("PAUSE")){out.WEATHER_PAUSE_START=0;out.WEATHER_PAUSE_END=0}' +
   'out.CITY=document.querySelector("input[name=CITY]").value.trim();' +
   'var m=/[?&]return_to=([^&]*)/.exec(location.search);' +
   'var base=m?decodeURIComponent(m[1]):"pebblejs://close#";' +
   'document.location=base+encodeURIComponent(JSON.stringify(out))});';
+
+// Why the Pebble app's weather isn't shown, from app_weather.js's status.
+var UNAVAILABLE = {
+  NO_API: 'this Pebble app can\'t share it',
+  PLUGIN_UNAVAILABLE: 'turn on plugins, a preview in the Pebble app\'s settings',
+  PERMISSION_DENIED: 'the Pebble app hasn\'t allowed PTW1 to read it',
+  NO_LOCATIONS: 'the Pebble app has no weather locations',
+  NO_ANSWER: 'the Pebble app didn\'t answer'
+};
+
+// Where the weather last came from (see index.js), or nothing yet.
+function sourceNote(s, status) {
+  if (!status) {
+    return '';
+  }
+  if (s.WEATHER_SOURCE === 0 && status.source === 'app') {
+    return '<div class="note">Showing the Pebble app\'s weather' +
+      (status.place ? ' for ' + escapeHtml(status.place) : '') + '.</div>';
+  }
+  if (s.WEATHER_SOURCE === 0 && status.source === 'met') {
+    return '<div class="note">Showing MET Norway\'s weather for now: ' +
+      escapeHtml(UNAVAILABLE[status.reason] || 'the Pebble app\'s weather isn\'t available') +
+      '.</div>';
+  }
+  return '';
+}
 
 // `resolvedCity` is what the city setting was matched to (see weather.js), or null.
 function cityNote(resolved) {
@@ -161,7 +198,7 @@ function cityNote(resolved) {
   return '';
 }
 
-function html(s, resolvedCity) {
+function html(s, resolvedCity, weatherStatus) {
   var paused = s.WEATHER_PAUSE_START !== s.WEATHER_PAUSE_END;
   // Suggest a night-time pause when none is set yet.
   var pauseStart = paused ? s.WEATHER_PAUSE_START : 23;
@@ -207,30 +244,39 @@ function html(s, resolvedCity) {
     'half past seven. The buzz is skipped during Quiet Time.</div></div>' +
     '<h2>Weather</h2><div class="card">' +
     '<div class="row"><span>Units</span><span>' + radios('UNITS', UNITS, s.UNITS) + '</span></div>' +
+    '<div class="row"><span>Weather from</span>' + select('WEATHER_SOURCE', SOURCES, s.WEATHER_SOURCE) +
+    '</div>' +
+    '<div id="source0">' +
+    '<div class="note">The same weather, for the same place, as the watch\'s Weather app. It ' +
+    'needs plugins, a preview you turn on in the Pebble app\'s settings; until then MET ' +
+    'Norway\'s is shown.</div>' +
+    sourceNote(s, weatherStatus) +
+    '<div class="note">Next bad weather is the rain or snow the Weather app shows now, or else ' +
+    'for the next hour or day, up to a week ahead.</div></div>' +
+    '<div id="source1">' +
     '<div class="row"><span>City</span><input type="text" name="CITY" placeholder="Phone location" value="' +
     escapeHtml(s.CITY) + '"></div>' +
     cityNote(resolvedCity) +
+    '<div class="note">Next bad weather is the next rain, snow or thunder, up to a week ahead, ' +
+    'with at least a 50% chance. In Norway, Sweden and Finland the next two hours come from ' +
+    'weather radar. Weather data from MET Norway (CC BY 4.0), fetched at most every 3 hours ' +
+    'outside the Nordic countries, as it asks.</div></div>' +
+    '<div class="note">It shows the time until it starts ("5h", or the weekday a day or more ' +
+    'ahead), and just the icon while it is happening.</div>' +
     '<div class="row"><span>Pause updates</span>' + select('PAUSE', YES_NO, paused ? 1 : 0) + '</div>' +
     '<div id="pausehours">' +
     '<div class="row"><span>From</span>' + hours('WEATHER_PAUSE_START', pauseStart) + '</div>' +
     '<div class="row"><span>To</span>' + hours('WEATHER_PAUSE_END', pauseEnd) + '</div>' +
     '</div>' +
-    '<div class="note">Updates every 30 minutes. Leave the city empty to use your ' +
-    'phone\'s location. No updates during the pause hours; after 3 hours without one the ' +
-    'weather complications stay empty.</div>' +
-    '<div class="note">Next bad weather looks up to a week ahead for rain, snow or thunder and ' +
-    'shows the minutes or hours until it starts, or the weekday if it is a day or more away. ' +
-    'Just the icon while it is happening, and nothing when none is forecast. Only rain with at ' +
-    'least a 50% chance counts, and in Norway, Sweden and Finland the next two hours come from ' +
-    'weather radar, leaving out traces too light to feel.</div>' +
-    '<div class="note">Weather data from MET Norway (CC BY 4.0). Outside the Nordic countries ' +
-    'MET Norway asks apps to fetch a forecast at most every 3 hours.</div></div>' +
+    '<div class="note">Updates every 30 minutes, but not during the pause hours. After 3 hours ' +
+    'without one the weather complications stay empty.</div></div>' +
     '<button id="save">Save</button>' +
     '<script>' + SCRIPT + '</script></body></html>';
 }
 
 module.exports = {
-  url: function (settings, resolvedCity) {
-    return 'data:text/html;charset=utf-8,' + encodeURIComponent(html(settings, resolvedCity));
+  url: function (settings, resolvedCity, weatherStatus) {
+    return 'data:text/html;charset=utf-8,' +
+      encodeURIComponent(html(settings, resolvedCity, weatherStatus));
   }
 };

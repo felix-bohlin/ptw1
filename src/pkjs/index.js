@@ -1,11 +1,14 @@
 // Phone-side glue: the settings page, weather readings for the watch, and
 // readings from the Pebble app's Complications list.
 
+var appWeather = require('./app_weather');
 var complications = require('./complications');
 var config = require('./config');
 var weather = require('./weather');
 
 var STORAGE_KEY = 'ptw1-settings';
+// Where the last weather reading came from, for the settings page.
+var WEATHER_STATUS_KEY = 'ptw1-weather-status';
 
 // The slot kinds that show weather (see SlotKind and settings_slot_is_weather()
 // in src/c/settings.h and settings.c).
@@ -14,6 +17,10 @@ var SLOT_TEMP_FORECAST_LINE = 7;
 var SLOT_HIGH_LOW = 10;
 var SLOT_TEMP_HIGH_LOW_LINE = 13;
 var SLOT_APP = 14;
+
+// Values of the WEATHER_SOURCE setting.
+var SOURCE_PEBBLE_APP = 0;
+var SOURCE_MET = 1;
 
 // Keep in sync with settings_defaults() in src/c/settings.c.
 var DEFAULTS = {
@@ -33,11 +40,13 @@ var DEFAULTS = {
   UNITS: 0,
   WEATHER_PAUSE_START: 0,
   WEATHER_PAUSE_END: 0,
-  CITY: ''  // phone-only: an empty city means "use the phone's location"
+  // Phone-only: the weather the Pebble app shows on the watch, or MET Norway's.
+  WEATHER_SOURCE: SOURCE_PEBBLE_APP,
+  CITY: ''  // phone-only, for MET Norway: an empty city means "use the phone's location"
 };
 
 // Settings that only the phone needs; everything else is sent to the watch.
-var PHONE_ONLY = ['CITY'];
+var PHONE_ONLY = ['WEATHER_SOURCE', 'CITY'];
 
 // Copies `extra`'s values over `base`, keeping only known keys of the right type.
 function merge(base, extra) {
@@ -138,9 +147,51 @@ function updateComplications(settings) {
   }
 }
 
+function saveWeatherStatus(status) {
+  localStorage.setItem(WEATHER_STATUS_KEY, JSON.stringify(status));
+}
+
+function loadWeatherStatus() {
+  try {
+    return JSON.parse(localStorage.getItem(WEATHER_STATUS_KEY));
+  } catch (e) {
+    return null;
+  }
+}
+
+// What the watch last acknowledged, so the Pebble app's weather is sent only
+// when it has changed (or the watch asks).
+var lastSentWeather = null;
+// Whether the watch asked while the Pebble app had yet to answer.
+var weatherOwed = false;
+
+function sendWeather(reading) {
+  var key = JSON.stringify(reading);
+  send(reading, 'weather', function (ok) {
+    lastSentWeather = ok ? key : null;
+  });
+}
+
+// Follows the Pebble app's weather while it is the chosen source and a slot
+// shows weather.
+function followAppWeather(settings) {
+  if (usesWeather(settings) && settings.WEATHER_SOURCE === SOURCE_PEBBLE_APP) {
+    appWeather.start(function () {
+      var owed = weatherOwed;
+      weatherOwed = false;
+      updateWeather(owed, true);
+    });
+  } else {
+    appWeather.stop();
+    weatherOwed = false;
+  }
+}
+
 // `force` skips the pause-hours check (used when the watch asks explicitly,
-// since the watch has already applied it).
-function updateWeather(force) {
+// since the watch has already applied it). `changed` means the Pebble app's
+// weather just changed, so it is sent only if it differs from what the watch
+// has.
+function updateWeather(force, changed) {
   var settings = loadSettings();
   if (!usesWeather(settings)) {
     return;
@@ -149,8 +200,32 @@ function updateWeather(force) {
     console.log('PTW1 weather: paused at this hour');
     return;
   }
+  if (settings.WEATHER_SOURCE === SOURCE_PEBBLE_APP) {
+    var status = appWeather.status();
+    if (status === 'waiting') {
+      weatherOwed = weatherOwed || force;  // sent once the Pebble app answers
+      return;
+    }
+    var reading = appWeather.current(Math.floor(Date.now() / 1000));
+    if (reading) {
+      saveWeatherStatus({ source: 'app', place: appWeather.place() });
+      if (!changed || JSON.stringify(reading) !== lastSentWeather) {
+        sendWeather(reading);
+      }
+      return;
+    }
+    if (changed && lastSentWeather === 'met') {
+      return;  // MET Norway's reading stands until the watch asks again
+    }
+    console.log('PTW1 weather: the Pebble app has none (' + status + '); using MET Norway');
+    saveWeatherStatus({ source: 'met', reason: status });
+  } else {
+    saveWeatherStatus({ source: 'met' });
+  }
   weather.fetch(settings.CITY, function (reading) {
-    send(reading, 'weather');
+    send(reading, 'weather', function (ok) {
+      lastSentWeather = ok ? 'met' : null;
+    });
   }, function (err) {
     console.log('PTW1 weather failed: ' + err);
   });
@@ -172,8 +247,10 @@ function parseResponse(response) {
 }
 
 Pebble.addEventListener('ready', function () {
+  var settings = loadSettings();
+  followAppWeather(settings);
   updateWeather(false);
-  updateComplications(loadSettings());
+  updateComplications(settings);
 });
 
 Pebble.addEventListener('appmessage', function (e) {
@@ -184,7 +261,7 @@ Pebble.addEventListener('appmessage', function (e) {
 
 Pebble.addEventListener('showConfiguration', function () {
   var settings = loadSettings();
-  Pebble.openURL(config.url(settings, weather.resolvedCity(settings.CITY)));
+  Pebble.openURL(config.url(settings, weather.resolvedCity(settings.CITY), loadWeatherStatus()));
 });
 
 Pebble.addEventListener('webviewclosed', function (e) {
@@ -196,7 +273,9 @@ Pebble.addEventListener('webviewclosed', function (e) {
   var settings = merge(before, received);
   localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
   var newlyNeeded = usesWeather(settings) && !usesWeather(before);
-  var refetch = newlyNeeded || settings.CITY !== before.CITY;
+  var refetch = newlyNeeded || settings.CITY !== before.CITY ||
+    settings.WEATHER_SOURCE !== before.WEATHER_SOURCE;
+  followAppWeather(settings);
   send(watchSettings(settings), 'settings', refetch ? function () {
     updateWeather(true);
   } : null);

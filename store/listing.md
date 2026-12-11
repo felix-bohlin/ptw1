@@ -21,9 +21,9 @@ Pick what goes at 3, 6 and 9 o'clock:
 
 - Date, in your watch's language
 - Battery level
-- Weather: condition icon and temperature
-- Next bad weather: when the next rain, snow or thunder starts ("25m", "5h", or the weekday), up
-  to a week ahead, with weather radar for the next two hours in the Nordic countries
+- Weather: condition icon and temperature, the same as in the watch's Weather app
+- Next bad weather: when the next rain or snow starts ("25m", "5h", or the weekday), up to a week
+  ahead
 - Temperature with the next bad weather, stacked or on one line
 - Steps and heart rate from Pebble Health
 
@@ -31,11 +31,13 @@ Small corner icons show Quiet Time, low battery and, if you want, a lost phone c
 optional buzz when it drops.
 
 Make it yours: Classic, Minimal or Bold look, optional minute ticks, 12 accent colors, dark or
-light background, °C or °F. Weather for your phone's location or a city you choose, every 30
-minutes, with optional pause hours. The face shrinks to fit above Timeline Quick
-View.
+light background, °C or °F, with optional pause hours for the weather. The face shrinks to fit
+above Timeline Quick View.
 
-Weather data from MET Norway (Norwegian Meteorological Institute), CC BY 4.0.
+The weather comes from the Pebble app (it needs plugins, a preview in the Pebble app's settings).
+You can choose MET Norway's instead, for your phone's location or a city you choose, with weather
+radar for the next two hours in the Nordic countries. MET Norway's weather data is from the
+Norwegian Meteorological Institute, CC BY 4.0.
 
 ## Release notes (1.0.0)
 
@@ -43,8 +45,11 @@ First release.
 
 ## Permissions and privacy
 
-- **Location**: sent only to MET Norway (api.met.no), rounded to about 1 km, to get the weather.
-  Not used when no complication shows weather, or when you set a city and it is found. MET Norway
+- **Location**: the Pebble app's weather is for its own weather locations and is read from the
+  Pebble app on your phone; nothing is sent anywhere for it. With MET Norway's weather (your
+  choice, or while the Pebble app's isn't available), your location is sent only to MET Norway
+  (api.met.no), rounded to about 1 km. Not used when no complication shows weather, or when you
+  set a city and it is found. MET Norway
   keeps your phone's IP address and the coordinates in its access logs, stored in Oslo, Norway;
   see its privacy policy: https://www.met.no/en/About-us/privacy
 - **Internet**: only api.met.no (weather) and geocoding-api.open-meteo.com (looking up the city you
