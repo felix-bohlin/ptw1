@@ -48,7 +48,7 @@ static Settings s_settings;
 static struct tm s_now;
 static bool s_show_seconds;  // the second hand: backlight on, or a wrist flick
 static bool s_backlight_on;
-static bool s_flicked;       // showing details for a few seconds after a flick
+static bool s_flicked;       // a wrist flick in the last few seconds
 static AppTimer *s_flick_timer;
 static bool s_flick_subscribed;
 static BatteryChargeState s_battery;
@@ -776,15 +776,6 @@ static void update_forecast_text(void) {
   if (ahead <= 0) {
     return;
   }
-  // After a wrist flick: the clock time it starts, if it is today or tonight.
-  if (s_flicked && ahead < 24 * 60 * 60) {
-    strftime(s_forecast_text, sizeof(s_forecast_text), clock_is_24h_style() ? "%H:%M" : "%I:%M",
-             localtime(&start));
-    if (s_forecast_text[0] == '0' && !clock_is_24h_style()) {
-      memmove(s_forecast_text, s_forecast_text + 1, strlen(s_forecast_text));
-    }
-    return;
-  }
   // Within the hour the radar gives the time to a few minutes: show it to the
   // nearest five.
   if (ahead < 55 * 60) {
@@ -874,8 +865,6 @@ static void backlight_handler(bool on) {
 static void set_flicked(bool flicked) {
   s_flicked = flicked;
   update_second_hand();
-  update_forecast_text();
-  layer_mark_dirty(s_canvas);
 }
 
 static void flick_timer_fired(void *context) {
@@ -883,7 +872,7 @@ static void flick_timer_fired(void *context) {
   set_flicked(false);
 }
 
-// A wrist flick: show the details for a few seconds (from the latest flick).
+// A wrist flick: show the second hand for a few seconds (from the latest flick).
 static void accel_tap_handler(AccelAxisType axis, int32_t direction) {
   if (!s_flick_timer || !app_timer_reschedule(s_flick_timer, FLICK_DETAILS_MS)) {
     s_flick_timer = app_timer_register(FLICK_DETAILS_MS, flick_timer_fired, NULL);

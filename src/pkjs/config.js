@@ -168,10 +168,10 @@ function html(s, resolvedCity) {
     '<h2>Look</h2><div class="card">' + radios('STYLE', STYLES, s.STYLE) +
     '<div class="row"><span>Minute ticks</span>' + select('MINUTE_TICKS', YES_NO, s.MINUTE_TICKS) +
     '</div>' +
-    '<div class="row"><span>Wrist flick details</span>' +
+    '<div class="row"><span>Second hand on flick</span>' +
     select('FLICK_DETAILS', YES_NO, s.FLICK_DETAILS) + '</div>' +
-    '<div class="note">A flick of the wrist shows the second hand and the clock time of the next ' +
-    'rain, snow or thunder (instead of the time until it) for 5 seconds.</div></div>' +
+    '<div class="note">The second hand shows while the backlight is on. With this, a flick of the ' +
+    'wrist also shows it for 5 seconds when the light stays off, as in daylight.</div></div>' +
     '<h2>Accent color</h2><div class="card">' + swatches(s.ACCENT) +
     '<div class="note">Used for the minute hand and the weekday.</div></div>' +
     '<h2>Background</h2><div class="card">' + radios('THEME', THEMES, s.THEME) + '</div>' +

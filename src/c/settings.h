@@ -62,7 +62,7 @@ typedef struct {
   uint8_t bt_icon;         // icon in the bottom left corner while the phone is away
   uint8_t bt_vibrate;      // buzz when the phone disconnects
   // Added in version 6.
-  uint8_t flick_details;   // a wrist flick shows the second hand and exact times
+  uint8_t flick_details;   // a wrist flick shows the second hand
 } Settings;
 
 void settings_defaults(Settings *s);

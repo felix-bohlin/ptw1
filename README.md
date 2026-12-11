@@ -7,9 +7,8 @@ An analog watchface for the **Pebble Time 2** and **Pebble Round 2**, built with
   Both hands start as a thin stem from the hub, and the minute hand reaches almost to the ticks.
 - A thin red second hand that appears **only while the backlight is on** (any cause: button,
   wrist flick or touch) and disappears when the light goes off.
-- Optional **wrist flick details**: a flick shows the second hand for 5 seconds even if the
-  backlight stays off, and the next rain, snow or thunder as a clock time (`14:25`, or `2:25`
-  with a 12-hour clock) instead of the time until it. Off by default.
+- Optional **second hand on flick**: a flick of the wrist shows the second hand for 5 seconds
+  even when the backlight stays off, as in daylight. Off by default.
 - Three optional complication slots at 3, 6 and 9 o'clock: date, battery, weather, temperature,
   the next bad weather, steps or heart rate.
 - Small corner icons: a moon during Quiet Time (top left), a battery when it runs low (top right)
@@ -24,7 +23,7 @@ An analog watchface for the **Pebble Time 2** and **Pebble Round 2**, built with
 | --- | --- | --- |
 | Look | Classic, Minimal, Bold | Classic |
 | Minute ticks | Yes, No | No |
-| Wrist flick details | Yes, No | No |
+| Second hand on flick | Yes, No | No |
 | Accent color | 12 colors from the Pebble palette | Picton Blue |
 | Background | Dark, Light | Dark |
 | 3 / 6 / 9 o'clock slot | Empty, Date, Battery, Weather icon + temp, Temperature, Next bad weather, Temp over bad weather, Temp beside bad weather, Steps, Heart rate | Date / Temp over bad weather / Empty |
