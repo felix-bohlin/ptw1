@@ -30,6 +30,9 @@ typedef enum {
   SLOT_HEART_RATE,               // latest heart rate
   SLOT_HIGH_LOW,                 // today's high over today's low
   SLOT_WEATHER_HIGH_LOW,         // SLOT_WEATHER with today's high and low under it
+  SLOT_TEMP_HIGH_LOW,            // temperature over today's high and low
+  SLOT_TEMP_HIGH_LOW_LINE,       // the same side by side
+  SLOT_APP,                      // a reading from the Pebble app's Complications list
   SLOT_KIND_COUNT
 } SlotKind;
 

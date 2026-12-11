@@ -1,5 +1,7 @@
-// Phone-side glue: the settings page, and weather readings for the watch.
+// Phone-side glue: the settings page, weather readings for the watch, and
+// readings from the Pebble app's Complications list.
 
+var complications = require('./complications');
 var config = require('./config');
 var weather = require('./weather');
 
@@ -10,7 +12,8 @@ var STORAGE_KEY = 'ptw1-settings';
 var SLOT_WEATHER = 3;
 var SLOT_TEMP_FORECAST_LINE = 7;
 var SLOT_HIGH_LOW = 10;
-var SLOT_WEATHER_HIGH_LOW = 11;
+var SLOT_TEMP_HIGH_LOW_LINE = 13;
+var SLOT_APP = 14;
 
 // Keep in sync with settings_defaults() in src/c/settings.c.
 var DEFAULTS = {
@@ -65,13 +68,17 @@ function watchSettings(settings) {
 }
 
 function isWeatherSlot(kind) {
-  return (kind >= SLOT_WEATHER && kind <= SLOT_TEMP_FORECAST_LINE) || kind === SLOT_HIGH_LOW ||
-    kind === SLOT_WEATHER_HIGH_LOW;
+  return (kind >= SLOT_WEATHER && kind <= SLOT_TEMP_FORECAST_LINE) ||
+    (kind >= SLOT_HIGH_LOW && kind <= SLOT_TEMP_HIGH_LOW_LINE);
 }
 
 function usesWeather(settings) {
   return isWeatherSlot(settings.SLOT3) || isWeatherSlot(settings.SLOT6) ||
     isWeatherSlot(settings.SLOT9);
+}
+
+function usesApp(settings) {
+  return settings.SLOT3 === SLOT_APP || settings.SLOT6 === SLOT_APP || settings.SLOT9 === SLOT_APP;
 }
 
 // Same rule as settings_weather_paused() in src/c/settings.c.
@@ -83,20 +90,52 @@ function weatherPaused(settings, hour) {
   return start < end ? (hour >= start && hour < end) : (hour >= start || hour < end);
 }
 
-// `then` runs after the watch acknowledges (or rejects) the message, so
-// messages are never sent while another is still in flight.
+// Messages wait their turn: each is sent once the watch has acknowledged (or
+// rejected) the one before. `then(ok)` runs when it has.
+var queue = [];
+var sending = false;
+
 function send(message, what, then) {
-  Pebble.sendAppMessage(message, function () {
-    console.log('PTW1 ' + what + ' sent');
-    if (then) {
-      then();
+  queue.push({ message: message, what: what, then: then });
+  sendNext();
+}
+
+function sendNext() {
+  if (sending || !queue.length) {
+    return;
+  }
+  sending = true;
+  var job = queue.shift();
+  var done = function (ok) {
+    sending = false;
+    if (job.then) {
+      job.then(ok);
     }
+    sendNext();
+  };
+  Pebble.sendAppMessage(job.message, function () {
+    console.log('PTW1 ' + job.what + ' sent');
+    done(true);
   }, function (err) {
-    console.log('PTW1 ' + what + ' failed to send: ' + JSON.stringify(err));
-    if (then) {
-      then();
-    }
+    console.log('PTW1 ' + job.what + ' failed to send: ' + JSON.stringify(err));
+    done(false);
   });
+}
+
+// The icon size, in pixels, of the watch's slots: larger on the Time 2 and
+// Round 2, whose text is larger too (see line_height() in src/c/main.c).
+function appIconSize() {
+  var info = typeof Pebble.getActiveWatchInfo === 'function' ? Pebble.getActiveWatchInfo() : null;
+  var platform = info && info.platform;
+  return platform === 'emery' || platform === 'gabbro' ? 28 : 22;
+}
+
+function updateComplications(settings) {
+  if (usesApp(settings)) {
+    complications.start(send, appIconSize());
+  } else {
+    complications.stop();
+  }
 }
 
 // `force` skips the pause-hours check (used when the watch asks explicitly,
@@ -134,6 +173,7 @@ function parseResponse(response) {
 
 Pebble.addEventListener('ready', function () {
   updateWeather(false);
+  updateComplications(loadSettings());
 });
 
 Pebble.addEventListener('appmessage', function (e) {
@@ -160,4 +200,5 @@ Pebble.addEventListener('webviewclosed', function (e) {
   send(watchSettings(settings), 'settings', refetch ? function () {
     updateWeather(true);
   } : null);
+  updateComplications(settings);
 });

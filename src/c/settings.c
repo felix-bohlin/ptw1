@@ -93,8 +93,8 @@ void settings_save(const Settings *s) {
 }
 
 bool settings_slot_is_weather(SlotKind kind) {
-  return (kind >= SLOT_WEATHER && kind <= SLOT_TEMP_FORECAST_LINE) || kind == SLOT_HIGH_LOW ||
-         kind == SLOT_WEATHER_HIGH_LOW;
+  return (kind >= SLOT_WEATHER && kind <= SLOT_TEMP_FORECAST_LINE) ||
+         (kind >= SLOT_HIGH_LOW && kind <= SLOT_TEMP_HIGH_LOW_LINE);
 }
 
 bool settings_uses_weather(const Settings *s) {

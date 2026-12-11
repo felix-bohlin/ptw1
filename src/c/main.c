@@ -9,6 +9,8 @@
 //
 // Weather comes from the phone (src/pkjs). The watch decides when a new
 // reading is due and asks for one, except during the user's pause hours.
+// Slots can also show readings from the Pebble app's Complications list,
+// which the phone sends as they change (see app_complications.h).
 //
 // Small status icons can sit in the corners: Quiet Time (top left), low
 // battery (top right) and a lost phone connection (bottom left).
@@ -16,6 +18,7 @@
 #include <pebble.h>
 #include <locale.h>
 
+#include "app_complications.h"
 #include "icons.h"
 #include "settings.h"
 #include "weather.h"
@@ -540,6 +543,7 @@ static int16_t cap_height(int16_t font_size) {
 
 static GFont gothic(int16_t font_size, bool bold) {
   switch (font_size) {
+    case 14: return fonts_get_system_font(bold ? FONT_KEY_GOTHIC_14_BOLD : FONT_KEY_GOTHIC_14);
     case 28: return fonts_get_system_font(bold ? FONT_KEY_GOTHIC_28_BOLD : FONT_KEY_GOTHIC_28);
     case 24: return fonts_get_system_font(bold ? FONT_KEY_GOTHIC_24_BOLD : FONT_KEY_GOTHIC_24);
     default: return fonts_get_system_font(bold ? FONT_KEY_GOTHIC_18_BOLD : FONT_KEY_GOTHIC_18);
@@ -675,6 +679,19 @@ static void draw_high_low(GContext *ctx, const Face *f, GPoint center) {
 
 // The weather slot with "high / low" small and gray under it; the plain weather
 // slot when today's high and low aren't known.
+// The size of small secondary text, such as "14° / 7°" under the weather.
+static int16_t small_font_size(void) {
+  return s_large_screen ? 18 : 14;
+}
+
+// Small gray text centered on (`center_x`, `y`).
+static void draw_small_centered(GContext *ctx, const char *text, int16_t center_x, int16_t y) {
+  int16_t size = small_font_size();
+  GFont small = gothic(size, false);
+  draw_text_at(ctx, text, small, size, color_secondary(),
+               center_x - text_ink_width(text, small, size) / 2, row_top(y, size));
+}
+
 static void draw_weather_high_low(GContext *ctx, const Face *f, GPoint center) {
   if (!high_low_today()) {
     draw_weather(ctx, f, center);
@@ -682,11 +699,85 @@ static void draw_weather_high_low(GContext *ctx, const Face *f, GPoint center) {
   }
   int16_t line = line_height();
   draw_weather(ctx, f, GPoint(center.x, center.y - line / 3));
-  GFont small = font(FONT_KEY_GOTHIC_14, FONT_KEY_GOTHIC_18);
-  int16_t size = s_large_screen ? 18 : 14;
-  draw_text_at(ctx, s_high_low_text, small, size, color_secondary(),
-               center.x - text_ink_width(s_high_low_text, small, size) / 2,
-               row_top(center.y + line, size));
+  draw_small_centered(ctx, s_high_low_text, center.x, center.y + line);
+}
+
+// The temperature over "14° / 7°", small and gray; the temperature alone when
+// today's high and low aren't known.
+static void draw_temp_high_low(GContext *ctx, GPoint center) {
+  int16_t line = line_height();
+  if (!high_low_today()) {
+    draw_temperature(ctx, center, line);
+    return;
+  }
+  int16_t temp_h = cap_height(line), small_h = cap_height(small_font_size());
+  int16_t gap = line / 3;
+  int16_t top = center.y - (temp_h + gap + small_h) / 2;
+  draw_temperature(ctx, GPoint(center.x, top + temp_h / 2), line);
+  draw_small_centered(ctx, s_high_low_text, center.x, top + temp_h + gap + small_h / 2);
+}
+
+// The temperature with today's high over today's low, small and gray, beside
+// it; the temperature alone when they aren't known.
+static void draw_temp_high_low_line(GContext *ctx, const Face *f, GPoint center) {
+  int16_t line = line_height();
+  if (!high_low_today()) {
+    draw_temperature(ctx, center, line);
+    return;
+  }
+  int16_t size = forecast_font_size(), small = 14;
+  GFont temp_font = gothic(size, false), small_font = gothic(small, false);
+  int16_t temp_w = text_ink_width(s_weather_text, temp_font, size);
+  int16_t high_w = text_ink_width(s_high_text, small_font, small);
+  int16_t low_w = text_ink_width(s_low_text, small_font, small);
+  int16_t stack_w = high_w > low_w ? high_w : low_w;
+  int16_t space = px(f, 6);
+  int16_t left = center.x - (temp_w + space + stack_w) / 2;
+  draw_text_at(ctx, s_weather_text, temp_font, size, color_fg(), left, row_top(center.y, size));
+  // High and low share the temperature's height: one above its middle, one below.
+  int16_t half_gap = cap_height(size) / 2 - cap_height(small) / 2 + 1;
+  int16_t stack_left = left + temp_w + space;
+  draw_text_at(ctx, s_high_text, small_font, small, color_secondary(), stack_left,
+               row_top(center.y - cap_height(small) / 2 - half_gap / 2, small));
+  draw_text_at(ctx, s_low_text, small_font, small, color_secondary(), stack_left,
+               row_top(center.y + cap_height(small) / 2 + half_gap / 2 + 1, small));
+}
+
+// --- From the Pebble app
+
+// `text` on one line centered on (`center_x`, `y`), cut short with an ellipsis
+// if it is wider than `width`.
+static void draw_line_centered(GContext *ctx, const char *text, GFont text_font, int16_t font_size,
+                               GColor color, int16_t center_x, int16_t y, int16_t width) {
+  graphics_context_set_text_color(ctx, color);
+  graphics_draw_text(ctx, text, text_font,
+                     GRect(center_x - width / 2, row_top(y, font_size), width, font_size * 4 / 3),
+                     GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, NULL);
+}
+
+// A reading from the Pebble app's Complications list: its icon in the accent
+// color, or else its value, over a small gray caption saying what it is. Text
+// wider than `width` is cut short.
+static void draw_app_item(GContext *ctx, int index, GPoint center, int16_t width) {
+  const char *text = app_item_text(index);
+  const char *caption = app_item_caption(index);
+  GSize icon_size = app_item_icon_size(index);
+  bool icon = icon_size.w > 0;
+  int16_t line = line_height(), small = small_font_size();
+  int16_t main_h = icon ? icon_size.h : (text[0] ? cap_height(line) : 0);
+  int16_t caption_h = caption[0] ? cap_height(small) : 0;
+  int16_t gap = main_h && caption_h ? line / 3 : 0;
+  int16_t top = center.y - (main_h + gap + caption_h) / 2;
+  if (icon) {
+    app_item_draw_icon(ctx, index, GPoint(center.x - icon_size.w / 2, top), color_accent());
+  } else if (text[0]) {
+    draw_line_centered(ctx, text, gothic(line, false), line, color_fg(), center.x,
+                       top + main_h / 2, width);
+  }
+  if (caption[0]) {
+    draw_line_centered(ctx, caption, gothic(small, false), small, color_secondary(), center.x,
+                       top + main_h + gap + caption_h / 2, width);
+  }
 }
 
 // --- Health
@@ -787,6 +878,12 @@ static void draw_slot(GContext *ctx, const Face *f, SlotKind kind, GPoint center
     case SLOT_WEATHER_HIGH_LOW:
       draw_weather_high_low(ctx, f, center);
       break;
+    case SLOT_TEMP_HIGH_LOW:
+      draw_temp_high_low(ctx, center);
+      break;
+    case SLOT_TEMP_HIGH_LOW_LINE:
+      draw_temp_high_low_line(ctx, f, center);
+      break;
     case SLOT_EMPTY:
     default:
       break;
@@ -796,9 +893,22 @@ static void draw_slot(GContext *ctx, const Face *f, SlotKind kind, GPoint center
 static void draw_slots(GContext *ctx, const Face *f) {
   int16_t d = slot_distance(f);
   GPoint c = f->center;
-  draw_slot(ctx, f, s_settings.slots[SLOT_3], GPoint(c.x + d, c.y));
-  draw_slot(ctx, f, s_settings.slots[SLOT_6], GPoint(c.x, c.y + d));
-  draw_slot(ctx, f, s_settings.slots[SLOT_9], GPoint(c.x - d, c.y));
+  const GPoint centers[SLOT_COUNT] = {
+    [SLOT_3] = GPoint(c.x + d, c.y),
+    [SLOT_6] = GPoint(c.x, c.y + d),
+    [SLOT_9] = GPoint(c.x - d, c.y),
+  };
+  // Slots showing the Pebble app's list take its readings in order, clockwise
+  // from 3 o'clock. The 6 o'clock slot has room for longer text between the
+  // ticks than the ones at 3 and 9.
+  int app_index = 0;
+  for (int i = 0; i < SLOT_COUNT; i++) {
+    if (s_settings.slots[i] == SLOT_APP) {
+      draw_app_item(ctx, app_index++, centers[i], px(f, i == SLOT_6 ? 100 : 60));
+    } else {
+      draw_slot(ctx, f, s_settings.slots[i], centers[i]);
+    }
+  }
 }
 
 static void canvas_update(Layer *layer, GContext *ctx) {
@@ -1088,6 +1198,7 @@ static bool receive_settings(DictionaryIterator *iter) {
 static void inbox_received(DictionaryIterator *iter, void *context) {
   bool changed = receive_weather(iter);
   changed |= receive_settings(iter);
+  changed |= app_items_receive(iter);
   if (changed) {
     layer_mark_dirty(s_canvas);
   }
@@ -1114,6 +1225,7 @@ static void window_unload(Window *window) {
 static void init(void) {
   settings_load(&s_settings);
   weather_load(&s_weather);
+  app_items_load();
   update_weather_text();
   refresh_time();
   update_forecast_text();
@@ -1149,9 +1261,10 @@ static void init(void) {
     .change = unobstructed_change,
   }, NULL);
 
-  // Messages are a handful of small integers: settings or a weather reading.
+  // Messages are settings, a weather reading, or a reading from the Pebble app
+  // with its icon (up to 32 x 32 pixels at 4 bits each, 512 bytes).
   app_message_register_inbox_received(inbox_received);
-  app_message_open(160, 32);
+  app_message_open(1024, 32);
 }
 
 static void deinit(void) {

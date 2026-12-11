@@ -10,7 +10,8 @@ An analog watchface for the **Pebble Time 2** and **Pebble Round 2**, built with
 - Optional **second hand on flick**: a flick of the wrist shows the second hand for 5 seconds
   even when the backlight stays off, as in daylight. Off by default.
 - Three optional complication slots at 3, 6 and 9 o'clock: date, battery, weather, temperature,
-  the next bad weather, today's high and low, steps or heart rate.
+  the next bad weather, today's high and low, steps, heart rate, or readings you pick in the
+  Pebble app.
 - Small corner icons: a moon during Quiet Time (top left), a battery when it runs low (top right)
   and a crossed-out Bluetooth symbol when the phone is disconnected (bottom left, off by
   default), with an optional buzz on disconnect.
@@ -26,7 +27,7 @@ An analog watchface for the **Pebble Time 2** and **Pebble Round 2**, built with
 | Second hand on flick | Yes, No | No |
 | Accent color | 12 colors from the Pebble palette | Picton Blue |
 | Background | Dark, Light | Dark |
-| 3 / 6 / 9 o'clock slot | Empty, Date, Battery, Weather icon + temp, Temperature, Next bad weather, Temp over bad weather, Temp beside bad weather, Steps, Heart rate, High and low today, Weather icon + temp + high/low | Date / Temp over bad weather / Empty |
+| 3 / 6 / 9 o'clock slot | Empty, Date, Battery, Weather icon + temp, Temperature, Next bad weather, Temp over bad weather, Temp beside bad weather, Steps, Heart rate, High and low today, Weather icon + temp + high/low, Temp over high/low, Temp beside high/low, From the Pebble app | Date / Temp over bad weather / Empty |
 | Quiet Time icon | Yes, No | Yes |
 | Low battery icon | Yes, No | Yes |
 | Low battery at or below | 5–50 % | 20 % |
@@ -47,6 +48,9 @@ An analog watchface for the **Pebble Time 2** and **Pebble Round 2**, built with
   beside a down arrow.
 - **Weather icon + temp + high/low** is the weather slot with today's high and low in a small,
   gray line under it, for example `14° / 7°`.
+- **Temp over high/low** shows the temperature with today's high and low under it in a small gray
+  line (`14° / 7°`). **Temp beside high/low** puts the high over the low, small and gray, beside
+  the temperature. Both show the temperature alone until today's high and low are known.
 - **Steps** shows a shoe-print icon over today's step count from Pebble Health.
 - **Heart rate** shows a heart over the latest heart rate from Pebble Health. It stays empty when
   there is no reading from the last 15 minutes, for example when the watch is off the wrist or has
@@ -77,6 +81,25 @@ the icons move in to clear them.
 - **Temp over bad weather** and **Temp beside bad weather** show the temperature and the forecast
   stacked or on one line.
   With nothing forecast, the temperature is shown alone.
+
+### From the Pebble app
+
+The Pebble app keeps one list of the readings you want watchfaces to show, under
+**Complications**: the weather, your phone's battery, your next calendar event, and anything else
+an installed plugin offers. A slot set to **From the Pebble app** shows a reading from that list:
+the first such slot (clockwise from 3 o'clock) the first reading, the next slot the second, and
+so on. Readings the watch can't show (one that is only a time stamp, say, or from a plugin that
+isn't installed) are skipped.
+
+- Each shows its icon in the accent color if it has one, or else its value, over a small gray
+  caption saying what it is: `18°` over `Palo Alto`, `87%` over `Phone`, `14:30` over the
+  event's name. Long text is cut short with an ellipsis.
+- The readings come from the Pebble app's **plugins**, a preview that is off until you turn it on
+  in the Pebble app's settings. Until then, or with a Pebble app that has no plugins, the first
+  such slot shows `--` over `Plugins off`.
+- The Pebble app may ask before PTW1 reads things like your calendar, because PTW1 can go online
+  (for the weather). A reading you don't allow shows `--` over `No permission`.
+- The last readings are kept on the watch, so they show straight away when the face starts.
 
 ## Weather
 
@@ -154,7 +177,7 @@ pebble emu-app-config --emulator emery
 
 ## Tests
 
-The phone-side weather logic has tests, run with Node 18 or later (nothing to install):
+The phone-side logic has tests, run with Node 18 or later (nothing to install):
 
 ```bash
 node --test test/*.test.js
@@ -162,7 +185,12 @@ node --test test/*.test.js
 
 They feed `src/pkjs/weather.js` recorded MET Norway responses (`test/fixtures/`, from 11 December
 2026) and made-up ones: radar rain and traces, chances of precipitation, places outside the
-Nordics, caching, `If-Modified-Since` and the `203` and `429` replies.
+Nordics, caching, `If-Modified-Since` and the `203` and `429` replies. `src/pkjs/complications.js`
+is tested against a fake of the Pebble app's plugin API.
+
+The emulator's phone side has the plugin API too, with sample readings (Palo Alto's weather, a
+phone at 87 %, a "Design review" event). To try other readings, point `PYPKJS_PLUGIN_FIXTURES` at a
+JSON file of `"<category>/<item>": [instances]` before the emulator starts.
 
 ## Not yet included
 
@@ -183,6 +211,11 @@ commands to publish.
 - `src/c/weather.c`, `src/c/weather.h`: the stored reading, when to update, and the weather
   icons.
 - `src/c/icons.c`, `src/c/icons.h`: the steps, heart and disconnected icons, and shape helpers.
+- `src/c/app_complications.c`, `src/c/app_complications.h`: the readings from the Pebble app,
+  kept across restarts, and drawing their icons.
 - `src/pkjs/index.js`: opens the settings page, sends settings and weather readings to the watch.
 - `src/pkjs/weather.js`: location, city lookup and the MET Norway requests.
+- `src/pkjs/complications.js`: reads the Pebble app's Complications list through its plugin API
+  and sends the readings to the watch.
 - `test/weather.test.js`: tests for `weather.js`; `test/fixtures/`: recorded MET Norway responses.
+- `test/complications.test.js`: tests for `complications.js`.

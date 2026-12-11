@@ -41,7 +41,10 @@ var SLOT_KINDS = [
   { value: 8, label: 'Steps' },
   { value: 9, label: 'Heart rate' },
   { value: 10, label: 'High and low today' },
-  { value: 11, label: 'Weather icon + temp + high/low' }
+  { value: 11, label: 'Weather icon + temp + high/low' },
+  { value: 12, label: 'Temp over high/low' },
+  { value: 13, label: 'Temp beside high/low' },
+  { value: 14, label: 'From the Pebble app' }
 ];
 
 var UNITS = [
@@ -183,6 +186,10 @@ function html(s, resolvedCity) {
     '<div class="row"><span>9 o\'clock</span>' + select('SLOT9', SLOT_KINDS, s.SLOT9) + '</div>' +
     '<div class="note">Steps and heart rate come from Pebble Health. Heart rate shows the ' +
     'latest reading from the last 15 minutes, and stays empty otherwise.</div>' +
+    '<div class="note">From the Pebble app shows the readings you chose under Complications in ' +
+    'the Pebble app, in that order: the first slot set to it (clockwise from 3 o\'clock) shows ' +
+    'the first reading, the next slot the second. It needs plugins, a preview you turn on in ' +
+    'the Pebble app\'s settings.</div>' +
     '</div>' +
     '<h2>Corner icons</h2><div class="card">' +
     '<div class="row"><span>Quiet Time</span>' + select('QUIET_ICON', YES_NO, s.QUIET_ICON) +

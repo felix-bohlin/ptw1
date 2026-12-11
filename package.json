@@ -68,7 +68,15 @@
       "FLICK_DETAILS",
       "WEATHER_HIGH",
       "WEATHER_LOW",
-      "WEATHER_DAY"
+      "WEATHER_DAY",
+      "APP_INDEX",
+      "APP_TEXT",
+      "APP_CAPTION",
+      "APP_ICON_W",
+      "APP_ICON_H",
+      "APP_ICON_PALETTE",
+      "APP_ICON_PIXELS",
+      "APP_ICON_SAME"
     ],
     "resources": {
       "media": [
