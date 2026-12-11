@@ -44,8 +44,9 @@ An analog watchface for the **Pebble Time 2** and **Pebble Round 2**, built with
 
 ### Corner icons
 
-They are small and drawn in a muted tint of the accent color (darker on a dark background,
-paler on a light one), so they stay in the background next to the complications. On the round
+They are small and drawn in a muted shade of the accent color (a darker, duller version of it
+that stays readable on both backgrounds), so they stay in the background next to the
+complications. On the round
 watch the corners are at half past ten, half past one and half past seven. With minute ticks on,
 the icons move in to clear them.
 

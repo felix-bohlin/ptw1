@@ -131,21 +131,19 @@ static GColor color_accent(void) {
 }
 
 #if defined(PBL_COLOR)
-// One 2-bit color channel moved a third of the way toward the background's.
-static uint8_t mute_channel(int c, int bg) {
-  int d = c - bg;
-  int kept = (2 * (d < 0 ? -d : d) + 1) / 3;
-  return (uint8_t)(d < 0 ? bg - kept : bg + kept);
+// One 2-bit color channel moved a third of the way toward black.
+static uint8_t mute_channel(int c) {
+  return (uint8_t)((2 * c + 1) / 3);
 }
 #endif
 
-// The accent toned down toward the background, for the corner icons: darker on
-// a dark background, paler on a light one.
+// The accent toned down for the corner icons: a third of the way toward black,
+// keeping its hue. Quieter than the accent on a dark background; on a light one
+// a paler tint would all but vanish, so it is darker and duller instead.
 static GColor color_muted_accent(void) {
 #if defined(PBL_COLOR)
-  GColor a = color_accent(), bg = color_bg();
-  return (GColor){ .a = 3, .r = mute_channel(a.r, bg.r), .g = mute_channel(a.g, bg.g),
-                   .b = mute_channel(a.b, bg.b) };
+  GColor a = color_accent();
+  return (GColor){ .a = 3, .r = mute_channel(a.r), .g = mute_channel(a.g), .b = mute_channel(a.b) };
 #else
   return color_fg();
 #endif
