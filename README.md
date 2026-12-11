@@ -113,6 +113,12 @@ pebble emu-app-config --emulator emery
 - **Background following the watch's dark mode** and an **unread notifications** slot. PebbleOS has
   APIs for both, but they are not in a released SDK yet (4.44 is the latest).
 
+## Store listing
+
+`store/` holds the appstore text (`listing.md`), screenshots for both watches, the store icons and
+`make_icons.py`, which draws the icons and the watch's menu icon. `listing.md` ends with the
+commands to publish.
+
 ## Layout of the code
 
 - `src/c/main.c`: drawing, time, battery, backlight, connection and health handling.

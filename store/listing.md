@@ -1,0 +1,93 @@
+# PTW1 store listing
+
+Text and images for the Pebble appstore. The screenshots and icons are made from the watchface
+itself: the screenshots in the emulator, the icons by `store/make_icons.py`.
+
+## Name
+
+PTW1
+
+## Short description
+
+A clean analog face with weather, the next rain, steps and heart rate.
+
+## Description
+
+PTW1 is a classic analog watchface for the Pebble Time 2 and Pebble Round 2: white hour ticks, a
+hollow hour hand, a minute hand in your accent color and a thin red second hand that shows only
+while the backlight is on.
+
+Pick what goes at 3, 6 and 9 o'clock:
+
+- Date, in your watch's language
+- Battery level
+- Weather: condition icon and temperature
+- Next bad weather: when the next rain, snow or thunder starts ("5h", or the weekday), up to a
+  week ahead
+- Temperature with the next bad weather, stacked or on one line
+- Steps and heart rate from Pebble Health
+
+Small corner icons show Quiet Time, low battery and, if you want, a lost phone connection, with an
+optional buzz when it drops.
+
+Make it yours: Classic, Minimal or Bold look, optional minute ticks, 12 accent colors, dark or
+light background, °C or °F. Weather comes from Open-Meteo, for your phone's location or a city you
+choose, every 30 minutes, with optional pause hours. The face shrinks to fit above Timeline Quick
+View.
+
+## Release notes (1.0.0)
+
+First release.
+
+## Permissions and privacy
+
+- **Location**: sent only to Open-Meteo (api.open-meteo.com) to get the weather. Not used when no
+  complication shows weather, or when you set a city and it is found.
+- **Internet**: only api.open-meteo.com (weather) and geocoding-api.open-meteo.com (looking up the
+  city you type).
+- **Health**: steps and heart rate, read on the watch and never sent anywhere. Only used if you
+  pick the Steps or Heart rate complication.
+
+No accounts, no analytics, no other servers.
+
+## Links
+
+- Source: https://github.com/felix-bohlin/ptw1
+- Support: https://github.com/felix-bohlin/ptw1/issues
+
+## Images
+
+| File | What |
+| --- | --- |
+| `screenshots/emery_1.png` | Pebble Time 2, default settings: date, temperature over the next rain |
+| `screenshots/emery_2.png` | Pebble Time 2 with minute ticks, steps, heart rate and the Quiet Time moon |
+| `screenshots/emery_3.png` | Pebble Time 2, Bold look on a light background, orange accent |
+| `screenshots/gabbro_1.png` | Pebble Round 2, default settings |
+| `screenshots/gabbro_2.png` | Pebble Round 2 with minute ticks, weather, steps and the Quiet Time moon |
+| `screenshots/gabbro_3.png` | Pebble Round 2, Bold look on a light background, orange accent |
+| `icon_144.png`, `icon_80.png` | Large and small store icons |
+
+The store reads the platform from the start of each screenshot's file name.
+
+## Publishing
+
+Sign in once, then build and publish. The new release stays hidden until you publish it on the
+developer site (add `--is-published` to make it visible right away).
+
+```bash
+pebble login
+```
+
+```bash
+pebble build
+```
+
+```bash
+pebble publish --non-interactive --pbw build/ptw1.pbw \
+  --description "A clean analog face with weather, the next rain, steps and heart rate." \
+  --release-notes "First release." \
+  --screenshots store/screenshots/*.png
+```
+
+Watchfaces take no category or icons in `pebble publish`; upload `icon_144.png` and `icon_80.png`
+on the developer site if it asks for them. Paste the description above into the listing there.
