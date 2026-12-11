@@ -346,7 +346,9 @@ test('the watch gets the Pebble app\'s weather, resent only when it changes', ()
   p.plugin().request.onData({ instances: [place({ temp: 4 })] });
   assert.equal(p.weather().length, 1);
   assert.equal(p.weather()[0].WEATHER_TEMP, 40);
-  assert.deepEqual(p.status(), { source: 'app', place: 'Stockholm' });
+  assert.equal(p.status().source, 'app');
+  assert.equal(p.status().place, 'Stockholm');
+  assert.equal(p.status().temp, '4°C');
 
   p.plugin().request.onData({ instances: [place({ temp: 4 })] });   // the same again
   assert.equal(p.weather().length, 1);

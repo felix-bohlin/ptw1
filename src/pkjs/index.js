@@ -209,9 +209,16 @@ function updateWeather(force, changed) {
       weatherOwed = weatherOwed || force;  // sent once the Pebble app answers
       return;
     }
-    var reading = appWeather.current(Math.floor(Date.now() / 1000));
+    var now = Math.floor(Date.now() / 1000);
+    var reading = appWeather.current(now);
     if (reading) {
-      saveWeatherStatus({ source: 'app', place: appWeather.place() });
+      // What the Pebble app said and what the watch got, for the settings page.
+      var said = appWeather.details();
+      said.source = 'app';
+      said.at = now;
+      said.next = reading.WEATHER_NEXT_CONDITION;
+      said.nextTime = reading.WEATHER_NEXT_TIME;
+      saveWeatherStatus(said);
     } else {
       console.log('PTW1 weather: the Pebble app has none (' + status + ')');
       saveWeatherStatus({ source: 'none', reason: status });

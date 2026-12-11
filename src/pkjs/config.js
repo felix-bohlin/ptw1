@@ -169,6 +169,43 @@ var UNAVAILABLE = {
   NO_ANSWER: 'the Pebble app didn\'t answer'
 };
 
+var WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+// Values of WeatherCondition in src/c/weather.h.
+var BAD = { 7: 'rain', 8: 'snow', 9: 'thunder' };
+
+function clock(t) {
+  var d = new Date(t * 1000);
+  return pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+}
+
+// When the next bad weather starts, as of `at` (seconds): "now", "at 06:00",
+// "tomorrow at 06:00" or "on Sunday".
+function when(t, at) {
+  if (t <= at) {
+    return 'now';
+  }
+  var day = new Date(at * 1000), then = new Date(t * 1000);
+  var days = Math.round((new Date(then.getFullYear(), then.getMonth(), then.getDate()) -
+    new Date(day.getFullYear(), day.getMonth(), day.getDate())) / 86400000);
+  if (days === 0) {
+    return 'at ' + clock(t);
+  }
+  return days === 1 ? 'tomorrow at ' + clock(t) : 'on ' + WEEKDAYS[then.getDay()];
+}
+
+// What the Pebble app last said, and the next bad weather the watch got from it.
+function saidNote(status) {
+  if (!status.at) {
+    return '';
+  }
+  var now = [status.condition, status.phrase && status.phrase !== status.condition ?
+    '"' + status.phrase + '"' : '', status.temp].filter(function (x) { return x; }).join(', ');
+  var next = BAD[status.next] ? BAD[status.next] + ' ' + when(status.nextTime, status.at) :
+    'none in the next week';
+  return ' At ' + clock(status.at) + ' it said: ' + escapeHtml(now || '?') +
+    '. Next bad weather: ' + escapeHtml(next) + '.';
+}
+
 // Where the weather last came from (see index.js), or nothing yet.
 function sourceNote(s, status) {
   if (!status) {
@@ -176,7 +213,7 @@ function sourceNote(s, status) {
   }
   if (s.WEATHER_SOURCE === 0 && status.source === 'app') {
     return '<div class="note">Showing the Pebble app\'s weather' +
-      (status.place ? ' for ' + escapeHtml(status.place) : '') + '.</div>';
+      (status.place ? ' for ' + escapeHtml(status.place) : '') + '.' + saidNote(status) + '</div>';
   }
   if (s.WEATHER_SOURCE === 0 && status.source === 'none') {
     return '<div class="note">No weather on the watch: ' +

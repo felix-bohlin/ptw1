@@ -19,8 +19,8 @@ var CONDITION = require('./weather').CONDITION;
 // the watch's Weather app shows.
 var BUILT_IN_WEATHER = '00000000-0000-0000-0001-000000000002';
 
-var PROPERTIES = ['name', 'temperature', 'high', 'low', 'condition_code', 'sunrise', 'sunset',
-  'utc_offset', 'hourly_condition_code', 'daily_condition_code'];
+var PROPERTIES = ['name', 'temperature', 'high', 'low', 'condition', 'condition_code', 'sunrise',
+  'sunset', 'utc_offset', 'hourly_condition_code', 'daily_condition_code'];
 
 var HOUR = 60 * 60;
 var DAY = 24 * HOUR;
@@ -61,9 +61,9 @@ function property(instance, name) {
   return (instance && instance.properties && instance.properties[name]) || null;
 }
 
-function text(instance, name) {
+function text(instance, name, shape) {
   var p = property(instance, name);
-  var t = p && (p.longText || p.shortText);
+  var t = p && (shape ? p[shape] : p.longText || p.shortText);
   return t && typeof t.text === 'string' ? t.text : '';
 }
 
@@ -305,6 +305,18 @@ function place() {
   return text(state.instance, 'name');
 }
 
+// What the Pebble app says now, as it says it, for the settings page:
+// { place, condition ("Light snow"), phrase (its forecast text), temp ("-2°C") }.
+function details() {
+  var i = state.instance;
+  return {
+    place: text(i, 'name'),
+    condition: text(i, 'condition', 'shortText') || text(i, 'condition_code'),
+    phrase: text(i, 'condition', 'longText'),
+    temp: text(i, 'temperature', 'shortText')
+  };
+}
+
 // The reading for `now` (seconds), or null while there is none.
 function current(now) {
   return state.status === 'ok' ? reading(state.instance, now) : null;
@@ -315,6 +327,7 @@ module.exports = {
   stop: stop,
   status: status,
   place: place,
+  details: details,
   current: current,
   // For tests.
   reading: reading,
