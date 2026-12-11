@@ -301,9 +301,9 @@ function html(s, resolvedCity, weatherStatus) {
     'needs plugins, a preview you turn on in the Pebble app\'s settings; until then the ' +
     'weather complications stay empty.</div>' +
     sourceNote(s, weatherStatus) +
-    '<div class="note">Next bad weather follows the Weather app\'s main screen: the rain or ' +
-    'snow it shows now, or else the next day, up to a week ahead, it shows rain or snow for, ' +
-    'from that day\'s first rainy or snowy hour.</div></div>' +
+    '<div class="note">Next bad weather follows the Weather app: the rain or snow it shows ' +
+    'now, or else in the next 11 hours on its hourly dial, or else the next day, up to a week ' +
+    'ahead, it shows rain or snow for, from that day\'s first rainy or snowy hour.</div></div>' +
     '<div id="source1">' +
     '<div class="row"><span>City</span><input type="text" name="CITY" placeholder="Phone location" value="' +
     escapeHtml(s.CITY) + '"></div>' +

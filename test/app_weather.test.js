@@ -133,13 +133,14 @@ test('maps each condition code; the night ones between sunset and sunrise', () =
   assert.equal(appWeather.reading(noSun, night).WEATHER_CONDITION, C.CLEAR_DAY);
 });
 
-test('without day forecasts, the hours from tomorrow on', () => {
-  // Today's later hours don't count: the Weather app's main screen doesn't show them.
-  const hours = hoursWith({ 13: 'light_snow', 30: 'heavy_rain' });
+test('without day forecasts, the first rainy or snowy hour after this one', () => {
+  // It is 10:20 and cloudy. The forecast for this hour said light rain, but
+  // the current condition decides the present.
+  const hours = hoursWith({ 10: 'light_rain', 13: 'light_snow', 30: 'heavy_rain' });
   const r = appWeather.reading(place({ code: 'cloudy', hours }), at(11, 10, 20));
   assert.equal(r.WEATHER_CONDITION, C.CLOUDY);
-  assert.equal(r.WEATHER_NEXT_CONDITION, C.RAIN);
-  assert.equal(r.WEATHER_NEXT_TIME, at(12, 6));
+  assert.equal(r.WEATHER_NEXT_CONDITION, C.SNOW);
+  assert.equal(r.WEATHER_NEXT_TIME, at(11, 13));
 });
 test('looks into tomorrow\'s hours', () => {
   const hours = hoursWith({ 30: 'rain_and_snow' });   // 06:00 tomorrow
@@ -159,23 +160,27 @@ test('rain or snow now when the Weather app says so', () => {
   assert.equal(later.WEATHER_NEXT_TIME, r.WEATHER_NEXT_TIME);
 });
 
-test('the day forecasts decide, as in the Weather app', () => {
-  // Just after midnight. The hours show snow at 07:00 today, but today is
-  // forecast partly cloudy: the Weather app shows snow on Sunday, and so does
-  // the watch, from Sunday's first snowy hour.
+test('the next 11 hours count, as on the Weather app\'s hourly dial', () => {
+  // Just after midnight; today is forecast partly cloudy, Sunday snowy.
   const now = at(12, 0, 41);
   const day = at(12, 0);
-  const hours = hoursWith({ 7: 'light_snow', 30: 'light_snow', 31: 'heavy_snow' });
   const days = ['partly_cloudy', 'light_snow', 'cloudy'];
-  const r = appWeather.reading(place({ day, hours, days, code: 'partly_cloudy' }), now);
-  assert.equal(r.WEATHER_NEXT_CONDITION, C.SNOW);
-  assert.equal(r.WEATHER_NEXT_TIME, at(13, 6));
+  // Snow at 07:00 is on the dial (00:00 to 11:00): it counts.
+  const onDial = appWeather.reading(place({ day, hours: hoursWith({ 7: 'light_snow' }), days,
+    code: 'partly_cloudy' }), now);
+  assert.equal(onDial.WEATHER_NEXT_CONDITION, C.SNOW);
+  assert.equal(onDial.WEATHER_NEXT_TIME, at(12, 7));
+  // Snow at 14:00 isn't, and the day is forecast partly cloudy: Sunday's snow
+  // comes first, from its first snowy hour.
+  const offDial = appWeather.reading(place({ day, hours: hoursWith({ 14: 'light_snow', 30: 'light_snow' }),
+    days, code: 'partly_cloudy' }), now);
+  assert.equal(offDial.WEATHER_NEXT_CONDITION, C.SNOW);
+  assert.equal(offDial.WEATHER_NEXT_TIME, at(13, 6));
 });
-
-test('the first rainy or snowy hour of a rainy or snowy day says when it starts', () => {
-  // Today is forecast rainy and has a rainy hour to come, but the Weather app's
-  // main screen shows today as the current condition: it doesn't count.
-  const hours = hoursWith({ 15: 'heavy_rain', 32: 'light_rain', 33: 'light_snow' });
+test('past the dial, a rainy or snowy day\'s first such hour says when it starts', () => {
+  // 10:20: the dial runs to 21:00. Today is forecast rainy, but its rain at
+  // 23:00 is past the dial, and today isn't on the main screen's list of days.
+  const hours = hoursWith({ 23: 'heavy_rain', 32: 'light_rain', 33: 'light_snow' });
   const days = ['light_rain', 'light_snow', 'cloudy'];
   const r = appWeather.reading(place({ hours, days }), at(11, 10, 20));
   assert.equal(r.WEATHER_NEXT_CONDITION, C.SNOW);   // the day's, as the Weather app shows it
@@ -206,15 +211,18 @@ test('without hours, the days from tomorrow on', () => {
   assert.equal(r.WEATHER_NEXT_TIME, at(12, 12));
 });
 
-test('weather fetched yesterday: yesterday\'s high and low, and the days by their dates', () => {
+test('weather fetched yesterday: yesterday\'s high and low, and the hours and days by their dates', () => {
   const yesterday = at(10, 0);
   // Its days are yesterday, today and Saturday; its hours, yesterday and today.
   const days = ['cloudy', 'light_rain', 'light_snow'];
-  const hours = hoursWith({ 35: 'light_rain' });   // 11:00 today
-  const r = appWeather.reading(place({ day: yesterday, hours, days }), at(11, 9));
+  const r = appWeather.reading(place({ day: yesterday, hours: hoursWith({ 35: 'light_rain' }), days }),
+    at(11, 9));
   assert.equal(r.WEATHER_DAY, yesterday);
-  assert.equal(r.WEATHER_NEXT_CONDITION, C.SNOW);
-  assert.equal(r.WEATHER_NEXT_TIME, at(12, 12));
+  assert.equal(r.WEATHER_NEXT_CONDITION, C.RAIN);   // 11:00 today, on the dial
+  assert.equal(r.WEATHER_NEXT_TIME, at(11, 11));
+  const dry = appWeather.reading(place({ day: yesterday, hours: hoursWith({}), days }), at(11, 9));
+  assert.equal(dry.WEATHER_NEXT_CONDITION, C.SNOW);
+  assert.equal(dry.WEATHER_NEXT_TIME, at(12, 12));
 });
 test('no reading without a temperature', () => {
   const p = place();

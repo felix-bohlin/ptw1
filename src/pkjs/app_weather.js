@@ -26,6 +26,8 @@ var HOUR = 60 * 60;
 var DAY = 24 * HOUR;
 // How far ahead to look for bad weather (see FORECAST_DAYS in weather.js).
 var FORECAST_DAYS = 7;
+// The hours on the Weather app's hourly dial: this one and the next 11.
+var DIAL_HOURS = 12;
 // How long to wait for the Pebble app's weather before saying there is none.
 var ANSWER_TIMEOUT_MS = 20 * 1000;
 
@@ -135,14 +137,15 @@ function badHour(hours, now, from, to) {
   return null;
 }
 
-// The next rain or snow as the watch's Weather app shows it on its main screen:
-// now, if the current condition is rain or snow; else the first day from
-// tomorrow, up to a week ahead, forecast rain or snow. Like that screen, it
-// leaves out today's later hours (the Weather app has them only on its hourly
-// dial) and goes by each day's forecast, not its hours: the hours (today's and
-// tomorrow's) only say when the rain or snow starts that day, at the first
-// such hour, or else at noon. Without day forecasts, the hours from tomorrow
-// on decide. Null if none.
+// The next rain or snow as the watch's Weather app shows it: now, if the
+// current condition is rain or snow; else the first rainy or snowy hour on its
+// hourly dial, which shows this hour and the next 11 (into tomorrow after
+// midnight); else the first day from tomorrow, up to a week ahead, that its
+// main screen shows rain or snow for. Past the dial each day's forecast
+// decides, not its hours: they only say when the rain or snow starts that day,
+// at the first such hour, or else at noon. The rest of today, past the dial,
+// isn't shown and doesn't count. Without day forecasts the hours alone decide.
+// Null if none.
 function nextBad(instance, current, now) {
   if (isBad(current)) {
     return { condition: current, time: now - now % HOUR };
@@ -150,12 +153,15 @@ function nextBad(instance, current, now) {
   var limit = now + FORECAST_DAYS * DAY;
   var hours = series(instance, 'hourly_condition_code', 'longText');
   var days = series(instance, 'daily_condition_code', 'longText');
-  if (!days) {
-    if (!hours) {
-      return null;
+  if (hours) {
+    var thisHour = hours.start + Math.floor((now - hours.start) / hours.step) * hours.step;
+    var dial = badHour(hours, now, now, days ? thisHour + DIAL_HOURS * HOUR : limit);
+    if (dial || !days) {
+      return dial;
     }
-    var tomorrow = hours.start + (Math.floor((now - hours.start) / DAY) + 1) * DAY;
-    return badHour(hours, now, tomorrow, limit);
+  }
+  if (!days) {
+    return null;
   }
   for (var d = 0; d < days.values.length; d++) {
     var dayStart = days.start + d * days.step;
