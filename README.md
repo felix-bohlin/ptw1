@@ -46,7 +46,7 @@ An analog watchface for the **Pebble Time 2** and **Pebble Round 2**, built with
 - **High and low today** shows today's highest temperature beside an up arrow, over the lowest
   beside a down arrow.
 - **Weather icon + temp + high/low** is the weather slot with today's high and low in a small,
-  muted line under it, for example `14° / 7°`.
+  gray line under it, for example `14° / 7°`.
 - **Steps** shows a shoe-print icon over today's step count from Pebble Health.
 - **Heart rate** shows a heart over the latest heart rate from Pebble Health. It stays empty when
   there is no reading from the last 15 minutes, for example when the watch is off the wrist or has

@@ -180,6 +180,14 @@ static GColor color_muted_accent(void) {
 #endif
 }
 
+// Secondary text, such as today's high and low under the weather: a gray that
+// stays readable on either background whatever the accent (a toned-down accent
+// is too dark to read on black with red or violet).
+static GColor color_secondary(void) {
+  return PBL_IF_COLOR_ELSE(s_settings.theme == THEME_LIGHT ? GColorDarkGray : GColorLightGray,
+                           color_fg());
+}
+
 // Second hand and critical battery.
 static GColor color_alert(void) {
   return PBL_IF_COLOR_ELSE(GColorRed, color_fg());
@@ -677,7 +685,7 @@ static void draw_high_low(GContext *ctx, const Face *f, GPoint center) {
   draw_arrow_temperature(ctx, f, GPoint(center.x, center.y + line / 2 + 2), false, s_low_text);
 }
 
-// The weather slot with "high / low" small and muted under it; the plain weather
+// The weather slot with "high / low" small and gray under it; the plain weather
 // slot when today's high and low aren't known.
 static void draw_weather_high_low(GContext *ctx, const Face *f, GPoint center) {
   if (!high_low_today()) {
@@ -688,7 +696,7 @@ static void draw_weather_high_low(GContext *ctx, const Face *f, GPoint center) {
   draw_weather(ctx, f, GPoint(center.x, center.y - line / 3));
   GFont small = font(FONT_KEY_GOTHIC_14, FONT_KEY_GOTHIC_18);
   int16_t size = s_large_screen ? 18 : 14;
-  draw_text_at(ctx, s_high_low_text, small, size, color_muted_accent(),
+  draw_text_at(ctx, s_high_low_text, small, size, color_secondary(),
                center.x - text_ink_width(s_high_low_text, small, size) / 2,
                row_top(center.y + line, size));
 }
