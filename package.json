@@ -76,7 +76,8 @@
       "APP_ICON_H",
       "APP_ICON_PALETTE",
       "APP_ICON_PIXELS",
-      "APP_ICON_SAME"
+      "APP_ICON_SAME",
+      "WEATHER_NONE"
     ],
     "resources": {
       "media": [

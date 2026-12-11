@@ -178,8 +178,8 @@ function sourceNote(s, status) {
     return '<div class="note">Showing the Pebble app\'s weather' +
       (status.place ? ' for ' + escapeHtml(status.place) : '') + '.</div>';
   }
-  if (s.WEATHER_SOURCE === 0 && status.source === 'met') {
-    return '<div class="note">Showing MET Norway\'s weather for now: ' +
+  if (s.WEATHER_SOURCE === 0 && status.source === 'none') {
+    return '<div class="note">No weather on the watch: ' +
       escapeHtml(UNAVAILABLE[status.reason] || 'the Pebble app\'s weather isn\'t available') +
       '.</div>';
   }
@@ -248,8 +248,8 @@ function html(s, resolvedCity, weatherStatus) {
     '</div>' +
     '<div id="source0">' +
     '<div class="note">The same weather, for the same place, as the watch\'s Weather app. It ' +
-    'needs plugins, a preview you turn on in the Pebble app\'s settings; until then MET ' +
-    'Norway\'s is shown.</div>' +
+    'needs plugins, a preview you turn on in the Pebble app\'s settings; until then the ' +
+    'weather complications stay empty.</div>' +
     sourceNote(s, weatherStatus) +
     '<div class="note">Next bad weather is the rain or snow the Weather app shows now, or else ' +
     'for the next hour or day, up to a week ahead.</div></div>' +

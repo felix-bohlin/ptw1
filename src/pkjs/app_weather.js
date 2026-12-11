@@ -26,7 +26,7 @@ var HOUR = 60 * 60;
 var DAY = 24 * HOUR;
 // How far ahead to look for bad weather (see FORECAST_DAYS in weather.js).
 var FORECAST_DAYS = 7;
-// How long to wait for the Pebble app to answer before using MET Norway.
+// How long to wait for the Pebble app's weather before saying there is none.
 var ANSWER_TIMEOUT_MS = 20 * 1000;
 
 // The plugin's condition codes, the fixed set the Pebble app publishes. Rain
@@ -207,7 +207,8 @@ function reading(instance, now) {
 // `status`: 'waiting' for the first answer, 'ok', or why there is no weather:
 // 'NO_API' (no plugin API), 'NO_LOCATIONS', 'NO_ANSWER' or the plugin API's
 // error code (PLUGIN_UNAVAILABLE, PERMISSION_DENIED, ...).
-var state = { subscription: null, timer: null, status: null, instance: null, onChange: null };
+var state = { subscription: null, timer: null, status: null, instance: null, onChange: null,
+  empty: false };
 
 function log(message) {
   console.log('PTW1 app weather: ' + message);
@@ -243,8 +244,8 @@ function start(onChange) {
   state.timer = setTimeout(function () {
     state.timer = null;
     if (state.status === 'waiting') {
-      log('no answer');
-      settle('NO_ANSWER', null);
+      log(state.empty ? 'no weather locations' : 'no answer');
+      settle(state.empty ? 'NO_LOCATIONS' : 'NO_ANSWER', null);
     }
   }, ANSWER_TIMEOUT_MS);
   try {
@@ -265,6 +266,11 @@ function subscribe() {
     properties: PROPERTIES,
     onData: function (envelope) {
       var instance = envelope && envelope.instances ? envelope.instances[0] : null;
+      if (!instance && state.status === 'waiting') {
+        // Perhaps only not loaded yet: give it until the timeout.
+        state.empty = true;
+        return;
+      }
       if (!instance) {
         log('no weather locations');
       }
@@ -285,7 +291,8 @@ function stop() {
   if (state.subscription && typeof state.subscription.unsubscribe === 'function') {
     state.subscription.unsubscribe();
   }
-  state = { subscription: null, timer: null, status: null, instance: null, onChange: null };
+  state = { subscription: null, timer: null, status: null, instance: null, onChange: null,
+    empty: false };
 }
 
 // null when not started; else 'waiting', 'ok' or why there is no weather.

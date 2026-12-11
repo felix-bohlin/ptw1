@@ -46,11 +46,10 @@ First release.
 ## Permissions and privacy
 
 - **Location**: the Pebble app's weather is for its own weather locations and is read from the
-  Pebble app on your phone; nothing is sent anywhere for it. With MET Norway's weather (your
-  choice, or while the Pebble app's isn't available), your location is sent only to MET Norway
-  (api.met.no), rounded to about 1 km. Not used when no complication shows weather, or when you
-  set a city and it is found. MET Norway
-  keeps your phone's IP address and the coordinates in its access logs, stored in Oslo, Norway;
+  Pebble app on your phone; nothing is sent anywhere for it. If you choose MET Norway's weather
+  instead, your location is sent only to MET Norway (api.met.no), rounded to about 1 km. Not used
+  when no complication shows weather, or when you set a city and it is found. MET Norway keeps
+  your phone's IP address and the coordinates in its access logs, stored in Oslo, Norway;
   see its privacy policy: https://www.met.no/en/About-us/privacy
 - **Internet**: only api.met.no (weather) and geocoding-api.open-meteo.com (looking up the city you
   type).

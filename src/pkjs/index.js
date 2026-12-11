@@ -160,14 +160,15 @@ function loadWeatherStatus() {
 }
 
 // What the watch last acknowledged, so the Pebble app's weather is sent only
-// when it has changed (or the watch asks).
+// when it has changed (or the watch asks): the reading as JSON, or NO_WEATHER.
 var lastSentWeather = null;
+var NO_WEATHER = 'none';
 // Whether the watch asked while the Pebble app had yet to answer.
 var weatherOwed = false;
 
 function sendWeather(reading) {
-  var key = JSON.stringify(reading);
-  send(reading, 'weather', function (ok) {
+  var key = reading ? JSON.stringify(reading) : NO_WEATHER;
+  send(reading || { WEATHER_NONE: 1 }, reading ? 'weather' : 'no weather', function (ok) {
     lastSentWeather = ok ? key : null;
   });
 }
@@ -190,7 +191,9 @@ function followAppWeather(settings) {
 // `force` skips the pause-hours check (used when the watch asks explicitly,
 // since the watch has already applied it). `changed` means the Pebble app's
 // weather just changed, so it is sent only if it differs from what the watch
-// has.
+// has. While the Pebble app has no weather to give, the watch is told so and
+// leaves its weather slots empty: it shows the Pebble app's weather or none,
+// never MET Norway's unless that is the chosen source.
 function updateWeather(force, changed) {
   var settings = loadSettings();
   if (!usesWeather(settings)) {
@@ -209,23 +212,19 @@ function updateWeather(force, changed) {
     var reading = appWeather.current(Math.floor(Date.now() / 1000));
     if (reading) {
       saveWeatherStatus({ source: 'app', place: appWeather.place() });
-      if (!changed || JSON.stringify(reading) !== lastSentWeather) {
-        sendWeather(reading);
-      }
-      return;
+    } else {
+      console.log('PTW1 weather: the Pebble app has none (' + status + ')');
+      saveWeatherStatus({ source: 'none', reason: status });
     }
-    if (changed && lastSentWeather === 'met') {
-      return;  // MET Norway's reading stands until the watch asks again
+    var key = reading ? JSON.stringify(reading) : NO_WEATHER;
+    if (!changed || key !== lastSentWeather) {
+      sendWeather(reading);
     }
-    console.log('PTW1 weather: the Pebble app has none (' + status + '); using MET Norway');
-    saveWeatherStatus({ source: 'met', reason: status });
-  } else {
-    saveWeatherStatus({ source: 'met' });
+    return;
   }
+  saveWeatherStatus({ source: 'met' });
   weather.fetch(settings.CITY, function (reading) {
-    send(reading, 'weather', function (ok) {
-      lastSentWeather = ok ? 'met' : null;
-    });
+    sendWeather(reading);
   }, function (err) {
     console.log('PTW1 weather failed: ' + err);
   });

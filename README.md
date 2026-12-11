@@ -128,8 +128,9 @@ The phone gets the weather and sends it to the watch. **Weather from** picks whe
   asks.
 - It needs the Pebble app's **plugins**, a preview that is off until you turn it on in the
   Pebble app's settings. Until then, or if the Pebble app has no weather locations, doesn't let
-  PTW1 read them or doesn't answer within 20 seconds, the weather comes from MET Norway instead.
-  The settings page says which it is and why.
+  PTW1 read them or doesn't answer within 20 seconds, the weather slots stay empty, so the watch
+  never shows weather that differs from the Weather app's. The settings page says why. (MET
+  Norway's weather is shown only if you choose it.)
 
 ### From MET Norway
 
@@ -221,7 +222,7 @@ They feed `src/pkjs/weather.js` recorded MET Norway responses (`test/fixtures/`,
 2026) and made-up ones: radar rain and traces, chances of precipitation, places outside the
 Nordics, caching, `If-Modified-Since` and the `203` and `429` replies. `src/pkjs/complications.js`
 and `src/pkjs/app_weather.js` are tested against a fake of the Pebble app's plugin API, and so is
-how `src/pkjs/index.js` falls back to MET Norway.
+how `src/pkjs/index.js` sends the watch the Pebble app's weather, or word that there is none.
 
 The emulator's phone side has the plugin API too, with sample readings (Palo Alto's weather, a
 phone at 87 %, a "Design review" event). To try other readings, point `PYPKJS_PLUGIN_FIXTURES` at a

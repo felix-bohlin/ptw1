@@ -1,5 +1,5 @@
 // Tests for src/pkjs/app_weather.js, the weather the Pebble app shows on the
-// watch, and for how src/pkjs/index.js chooses between it and MET Norway's.
+// watch, and for how src/pkjs/index.js sends it, or MET Norway's when chosen.
 // Run with `node --test test/*.test.js`.
 //
 // The Pebble app's plugin API is faked. The instances follow its built-in
@@ -249,6 +249,26 @@ test('follows the first of the built-in weather plugin\'s locations', () => {
   assert.equal(w.status(), null);
 });
 
+test('an empty first answer may be the Pebble app still loading', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  fakePebble();
+  const w = load('app_weather.js');
+  let changes = 0;
+  w.start(() => { changes++; });
+  subscriptions[0].request.onData({ instances: [] });
+  assert.equal(w.status(), 'waiting');
+  subscriptions[0].request.onData({ instances: [place()] });
+  assert.equal(w.status(), 'ok');
+  assert.equal(changes, 1);
+
+  fakePebble();
+  const w2 = load('app_weather.js');
+  w2.start(() => {});
+  subscriptions[0].request.onData({ instances: [] });
+  t.mock.timers.tick(20 * 1000);
+  assert.equal(w2.status(), 'NO_LOCATIONS');
+});
+
 test('no plugin API, or no answer, means no weather from the Pebble app', (t) => {
   fakePebble(false);
   let w = load('app_weather.js');
@@ -305,6 +325,8 @@ function phone({ settings = {}, withApi = true } = {}) {
   return {
     handlers,
     weather: () => sent.filter((m) => 'WEATHER_TEMP' in m),
+    none: () => sent.filter((m) => 'WEATHER_NONE' in m),
+    sent,
     metFetches,
     status: () => JSON.parse(storage['ptw1-weather-status'] || 'null'),
     plugin: () => subscriptions[subscriptions.length - 1]
@@ -335,24 +357,30 @@ test('the watch gets the Pebble app\'s weather, resent only when it changes', ()
   assert.equal(p.metFetches.length, 0);
 });
 
-test('MET Norway stands in while the Pebble app has no weather to give', () => {
+test('no weather on the watch, not MET Norway\'s, while the Pebble app has none to give', () => {
   const p = phone();
   p.handlers.ready();
   p.plugin().request.onError({ code: 'PLUGIN_UNAVAILABLE' });
-  assert.equal(p.metFetches.length, 1);
-  assert.equal(p.weather()[0].WEATHER_TEMP, -55);
-  assert.deepEqual(p.status(), { source: 'met', reason: 'PLUGIN_UNAVAILABLE' });
-  p.handlers.appmessage({ payload: { WEATHER_REQUEST: 1 } });
-  assert.equal(p.metFetches.length, 2);
-  // Plugins turned on: the Pebble app's weather takes over.
+  assert.deepEqual(p.sent, [{ WEATHER_NONE: 1 }]);
+  assert.deepEqual(p.status(), { source: 'none', reason: 'PLUGIN_UNAVAILABLE' });
+  p.plugin().request.onError({ code: 'PLUGIN_UNAVAILABLE' });   // nothing new
+  assert.equal(p.none().length, 1);
+  p.handlers.appmessage({ payload: { WEATHER_REQUEST: 1 } });   // the watch asks: it hears again
+  assert.equal(p.none().length, 2);
+  // Plugins turned on: the Pebble app's weather arrives by itself.
   p.plugin().request.onData({ instances: [place({ temp: 4 })] });
-  assert.equal(p.weather().length, 3);
-  assert.equal(p.weather()[2].WEATHER_TEMP, 40);
+  assert.equal(p.weather().length, 1);
+  assert.equal(p.weather()[0].WEATHER_TEMP, 40);
+  // And goes again if the Pebble app loses it.
+  p.plugin().request.onData({ instances: [] });
+  assert.equal(p.none().length, 3);
+  assert.equal(p.metFetches.length, 0);
 
   const noApi = phone({ withApi: false });
   noApi.handlers.ready();
-  assert.equal(noApi.metFetches.length, 1);
-  assert.deepEqual(noApi.status(), { source: 'met', reason: 'NO_API' });
+  assert.deepEqual(noApi.sent, [{ WEATHER_NONE: 1 }]);
+  assert.deepEqual(noApi.status(), { source: 'none', reason: 'NO_API' });
+  assert.equal(noApi.metFetches.length, 0);
 });
 
 test('MET Norway when chosen, without asking the Pebble app', () => {

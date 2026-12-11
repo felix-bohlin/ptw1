@@ -40,6 +40,9 @@
 // Minimum time between weather requests, so a phone that doesn't answer isn't
 // asked every minute.
 #define WEATHER_RETRY_S (5 * 60)
+// After the phone says it has no weather, ask again only this much later: it
+// sends the weather by itself as soon as it has some.
+#define WEATHER_NONE_RETRY_S (30 * 60)
 
 // ---------------------------------------------------------------------------
 // State
@@ -57,6 +60,7 @@ static bool s_flick_subscribed;
 static BatteryChargeState s_battery;
 static WeatherReading s_weather;
 static time_t s_last_weather_request;
+static time_t s_weather_none_at;  // when the phone last said it has no weather; 0 = not since
 static bool s_large_screen;
 static bool s_connected;
 
@@ -1002,6 +1006,8 @@ static void maybe_request_weather(void) {
       settings_weather_paused(&s_settings, s_now.tm_hour) ||
       !weather_needs_update(&s_weather, now) ||
       (now >= s_last_weather_request && now - s_last_weather_request < WEATHER_RETRY_S) ||
+      (s_weather_none_at && now >= s_weather_none_at &&
+       now - s_weather_none_at < WEATHER_NONE_RETRY_S) ||
       !connection_service_peek_pebble_app_connection()) {
     return;
   }
@@ -1125,8 +1131,17 @@ typedef struct {
   uint8_t *field;
 } SettingField;
 
-// A weather reading from the phone.
+// A weather reading from the phone, or word that it has none: then the
+// weather slots stay empty instead of showing an old reading.
 static bool receive_weather(DictionaryIterator *iter) {
+  if (dict_find(iter, MESSAGE_KEY_WEATHER_NONE)) {
+    s_weather = (WeatherReading){ 0 };
+    s_weather_none_at = time(NULL);
+    weather_save(&s_weather);
+    update_weather_text();
+    update_forecast_text();
+    return true;
+  }
   Tuple *temp = dict_find(iter, MESSAGE_KEY_WEATHER_TEMP);
   Tuple *condition = dict_find(iter, MESSAGE_KEY_WEATHER_CONDITION);
   if (!temp || !condition) {
@@ -1143,6 +1158,7 @@ static bool receive_weather(DictionaryIterator *iter) {
     .updated = (int32_t)time(NULL),
     .next_time = next_time ? next_time->value->int32 : 0,
   };
+  s_weather_none_at = 0;
   Tuple *high = dict_find(iter, MESSAGE_KEY_WEATHER_HIGH);
   Tuple *low = dict_find(iter, MESSAGE_KEY_WEATHER_LOW);
   Tuple *day = dict_find(iter, MESSAGE_KEY_WEATHER_DAY);
