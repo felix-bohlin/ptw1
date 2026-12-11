@@ -206,21 +206,30 @@ function saidNote(status) {
     '. Next bad weather: ' + escapeHtml(next) + '.';
 }
 
-// Where the weather last came from (see index.js), or nothing yet.
+// The Pebble app's weather as the page opens (see weatherStatusNow() in index.js).
 function sourceNote(s, status) {
-  if (!status) {
+  if (s.WEATHER_SOURCE !== 0 || !status) {
     return '';
   }
-  if (s.WEATHER_SOURCE === 0 && status.source === 'app') {
-    return '<div class="note">Showing the Pebble app\'s weather' +
-      (status.place ? ' for ' + escapeHtml(status.place) : '') + '.' + saidNote(status) + '</div>';
+  var text;
+  if (status.used === false) {
+    text = 'No complication shows weather, so PTW1 isn\'t reading it.';
+  } else if (status.source === 'app') {
+    text = 'Showing the Pebble app\'s weather' +
+      (status.place ? ' for ' + escapeHtml(status.place) : '') + '.' + saidNote(status);
+  } else if (status.source === 'none') {
+    text = 'No weather on the watch: ' +
+      escapeHtml(UNAVAILABLE[status.reason] || 'the Pebble app\'s weather isn\'t available') + '.';
+  } else if (status.source === 'waiting') {
+    text = 'Waiting for the Pebble app\'s weather (up to 20 seconds after the watchface starts).';
+  } else {
+    text = 'PTW1 hasn\'t had the Pebble app\'s weather yet.';
   }
-  if (s.WEATHER_SOURCE === 0 && status.source === 'none') {
-    return '<div class="note">No weather on the watch: ' +
-      escapeHtml(UNAVAILABLE[status.reason] || 'the Pebble app\'s weather isn\'t available') +
-      '.</div>';
+  if (status.paused) {
+    text += ' Weather updates are paused at this hour, so the watch keeps the weather it had ' +
+      'before the pause.';
   }
-  return '';
+  return '<div class="note">' + text + '</div>';
 }
 
 // `resolvedCity` is what the city setting was matched to (see weather.js), or null.

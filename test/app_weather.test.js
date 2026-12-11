@@ -305,7 +305,9 @@ function phone({ settings = {}, withApi = true } = {}) {
     setItem: (k, v) => { storage[k] = String(v); }
   };
   storage['ptw1-settings'] = JSON.stringify(Object.assign({ SLOT3: 3 }, settings));
+  const opened = [];
   Object.assign(global.Pebble, {
+    openURL: (url) => { opened.push(decodeURIComponent(url).replace(/&#39;/g, "'")); },
     addEventListener: (name, fn) => { handlers[name] = fn; },
     sendAppMessage: (message, ok) => { sent.push(message); ok(); },
     getActiveWatchInfo: () => ({ platform: 'emery' })
@@ -329,6 +331,13 @@ function phone({ settings = {}, withApi = true } = {}) {
     sent,
     metFetches,
     status: () => JSON.parse(storage['ptw1-weather-status'] || 'null'),
+    // The settings page's line about the Pebble app's weather.
+    settingsLine: () => {
+      handlers.showConfiguration();
+      const page = opened[opened.length - 1];
+      const m = /<div id="source0">(?:<div class="note">[^<]*<\/div>)(<div class="note">[^<]*<\/div>)?/.exec(page);
+      return m && m[1] ? m[1].replace(/<[^>]*>/g, '') : '';
+    },
     plugin: () => subscriptions[subscriptions.length - 1]
   };
 }
@@ -405,4 +414,27 @@ test('switching the source in the settings', () => {
   p.handlers.webviewclosed({ response: JSON.stringify({ WEATHER_SOURCE: 1 }) });
   assert.equal(subscriptions[0].active, false);
   assert.equal(p.metFetches.length, 2);
+});
+
+test('the settings page says what the Pebble app\'s weather is doing', () => {
+  const p = phone();
+  p.handlers.ready();
+  assert.match(p.settingsLine(), /^Waiting for the Pebble app's weather/);
+  p.plugin().request.onData({ instances: [place({ temp: 4, code: 'light_snow' })] });
+  assert.match(p.settingsLine(),
+    /^Showing the Pebble app's weather for Stockholm\. At \d\d:\d\d it said: light_snow, 4°C\. Next bad weather: snow now\.$/);
+  p.plugin().request.onError({ code: 'PERMISSION_DENIED' });
+  assert.equal(p.settingsLine(), "No weather on the watch: the Pebble app hasn't allowed PTW1 to read it.");
+});
+
+test('during the pause hours nothing is sent, but the settings page still knows', () => {
+  const hour = new Date().getHours();
+  const p = phone({ settings: { WEATHER_PAUSE_START: hour, WEATHER_PAUSE_END: (hour + 1) % 24 } });
+  p.handlers.ready();
+  p.plugin().request.onData({ instances: [place({ temp: 4 })] });
+  assert.equal(p.sent.length, 0);
+  assert.equal(p.status().source, 'app');
+  assert.match(p.settingsLine(), /Weather updates are paused at this hour/);
+  p.handlers.appmessage({ payload: { WEATHER_REQUEST: 1 } });   // the watch asks anyway: answered
+  assert.equal(p.weather().length, 1);
 });

@@ -199,34 +199,31 @@ function updateWeather(force, changed) {
   if (!usesWeather(settings)) {
     return;
   }
-  if (!force && weatherPaused(settings, new Date().getHours())) {
-    console.log('PTW1 weather: paused at this hour');
-    return;
-  }
+  var paused = !force && weatherPaused(settings, new Date().getHours());
   if (settings.WEATHER_SOURCE === SOURCE_PEBBLE_APP) {
-    var status = appWeather.status();
-    if (status === 'waiting') {
+    if (appWeather.status() === 'waiting') {
       weatherOwed = weatherOwed || force;  // sent once the Pebble app answers
       return;
     }
     var now = Math.floor(Date.now() / 1000);
     var reading = appWeather.current(now);
-    if (reading) {
-      // What the Pebble app said and what the watch got, for the settings page.
-      var said = appWeather.details();
-      said.source = 'app';
-      said.at = now;
-      said.next = reading.WEATHER_NEXT_CONDITION;
-      said.nextTime = reading.WEATHER_NEXT_TIME;
-      saveWeatherStatus(said);
-    } else {
-      console.log('PTW1 weather: the Pebble app has none (' + status + ')');
-      saveWeatherStatus({ source: 'none', reason: status });
+    // Kept even during the pause hours: it costs nothing.
+    saveWeatherStatus(appWeatherStatus(now));
+    if (!reading) {
+      console.log('PTW1 weather: the Pebble app has none (' + appWeather.status() + ')');
+    }
+    if (paused) {
+      console.log('PTW1 weather: paused at this hour');
+      return;
     }
     var key = reading ? JSON.stringify(reading) : NO_WEATHER;
     if (!changed || key !== lastSentWeather) {
       sendWeather(reading);
     }
+    return;
+  }
+  if (paused) {
+    console.log('PTW1 weather: paused at this hour');
     return;
   }
   saveWeatherStatus({ source: 'met' });
@@ -235,6 +232,36 @@ function updateWeather(force, changed) {
   }, function (err) {
     console.log('PTW1 weather failed: ' + err);
   });
+}
+
+// For the settings page: whether the Pebble app's weather has come, and if so
+// what it said and the next bad weather the watch got from it.
+function appWeatherStatus(now) {
+  var status = appWeather.status();
+  if (status === 'waiting') {
+    return { source: 'waiting' };
+  }
+  var reading = appWeather.current(now);
+  if (!reading) {
+    return { source: 'none', reason: status };
+  }
+  var said = appWeather.details();
+  said.source = 'app';
+  said.at = now;
+  said.next = reading.WEATHER_NEXT_CONDITION;
+  said.nextTime = reading.WEATHER_NEXT_TIME;
+  return said;
+}
+
+// The weather's state as the settings page opens: live for the Pebble app's
+// weather when it is being followed, else as last saved.
+function weatherStatusNow(settings) {
+  var following = settings.WEATHER_SOURCE === SOURCE_PEBBLE_APP && appWeather.status();
+  var status = following ? appWeatherStatus(Math.floor(Date.now() / 1000)) :
+    loadWeatherStatus() || {};
+  status.used = usesWeather(settings);
+  status.paused = status.used && weatherPaused(settings, new Date().getHours());
+  return status;
 }
 
 function parseResponse(response) {
@@ -267,7 +294,7 @@ Pebble.addEventListener('appmessage', function (e) {
 
 Pebble.addEventListener('showConfiguration', function () {
   var settings = loadSettings();
-  Pebble.openURL(config.url(settings, weather.resolvedCity(settings.CITY), loadWeatherStatus()));
+  Pebble.openURL(config.url(settings, weather.resolvedCity(settings.CITY), weatherStatusNow(settings)));
 });
 
 Pebble.addEventListener('webviewclosed', function (e) {
