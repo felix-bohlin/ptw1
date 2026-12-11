@@ -10,8 +10,8 @@ An analog watchface for the **Pebble Time 2** and **Pebble Round 2**, built with
 - Three optional complication slots at 3, 6 and 9 o'clock: date, battery, weather, temperature,
   the next bad weather, steps or heart rate.
 - Small corner icons: a moon during Quiet Time (top left), a battery when it runs low (top right)
-  and a crossed-out phone when the phone is disconnected (bottom left, off by default), with an
-  optional buzz on disconnect.
+  and a crossed-out Bluetooth symbol when the phone is disconnected (bottom left, off by
+  default), with an optional buzz on disconnect.
 - Settings page in the Pebble phone app.
 - Shrinks to fit above Timeline Quick View instead of being covered by it.
 
@@ -52,9 +52,9 @@ the icons move in to clear them.
 - **Quiet Time**: a crescent moon in the top left while Quiet Time is on.
 - **Low battery**: a small battery in the top right while the charge is at or below the threshold
   and the watch isn't charging. Red at 10 % or below.
-- **Phone disconnected**: a crossed-out phone in the bottom left while the watch has no connection
-  to the Pebble app on the phone. **Buzz on disconnect** gives a double buzz when the connection
-  drops, except during Quiet Time. Both are off by default.
+- **Phone disconnected**: a crossed-out Bluetooth symbol in the bottom left while the watch has no
+  connection to the Pebble app on the phone. **Buzz on disconnect** gives a double buzz when the
+  connection drops, except during Quiet Time. Both are off by default.
 - **Weather** shows a condition icon (clear, partly cloudy, cloudy, fog, rain, snow, thunder; day
   and night variants) over the current temperature. See below.
 - **Temperature** shows just the current temperature.

@@ -426,12 +426,13 @@ static void draw_quiet_corner(GContext *ctx, const Face *f) {
                     corner_icon_half(f), color_muted_accent(), color_bg());
 }
 
-// A crossed-out phone in the bottom left while the phone is disconnected.
+// A crossed-out Bluetooth symbol in the bottom left while the phone is
+// disconnected.
 static void draw_connection_corner(GContext *ctx, const Face *f) {
   if (!s_settings.bt_icon || s_connected) {
     return;
   }
-  icon_draw_no_phone(ctx, corner_point(f, false, true), corner_icon_half(f),
+  icon_draw_bluetooth_off(ctx, corner_point(f, false, true), corner_icon_half(f),
                      color_muted_accent(), color_bg());
 }
 

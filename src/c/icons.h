@@ -29,5 +29,6 @@ void icon_draw_steps(GContext *ctx, GPoint center, int16_t half, GColor color, G
 // A heart, for heart rate.
 void icon_draw_heart(GContext *ctx, GPoint center, int16_t half, GColor color, GColor bg);
 
-// A phone with a line through it, for a lost connection.
-void icon_draw_no_phone(GContext *ctx, GPoint center, int16_t half, GColor color, GColor bg);
+// The Bluetooth symbol crossed out, for a lost connection to the phone.
+void icon_draw_bluetooth_off(GContext *ctx, GPoint center, int16_t half, GColor color,
+                             GColor bg);

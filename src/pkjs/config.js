@@ -190,7 +190,7 @@ function html(s, resolvedCity) {
     '</div>' +
     '<div class="note">Quiet Time shows a moon in the top left, low battery a battery in the top ' +
     'right (red at 10% or below, hidden while charging) and a lost phone connection a crossed-out ' +
-    'phone in the bottom left. On a round watch they sit at half past ten, half past one and ' +
+    'Bluetooth symbol in the bottom left. On a round watch they sit at half past ten, half past one and ' +
     'half past seven. The buzz is skipped during Quiet Time.</div></div>' +
     '<h2>Weather</h2><div class="card">' +
     '<div class="row"><span>Units</span><span>' + radios('UNITS', UNITS, s.UNITS) + '</span></div>' +
