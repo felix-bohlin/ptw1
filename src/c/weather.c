@@ -106,43 +106,55 @@ static void draw_cloud(GContext *ctx, GPoint c, int16_t half, GColor color, GCol
   fill_cloud(ctx, c, half, 0, color);
 }
 
-// Cloud raised to leave room for precipitation underneath.
-static GPoint raised(GPoint c, int16_t half) {
-  return GPoint(c.x, c.y - part(half, 30));
-}
+// Rain, snow and thunder have their own clearly different shapes (a drop, a
+// snowflake, a bolt) so they can be told apart even when small.
 
-static void draw_rain(GContext *ctx, GPoint c, int16_t half, GColor color, GColor bg) {
-  draw_cloud(ctx, raised(c, half), part(half, 90), color, bg);
-  graphics_context_set_stroke_color(ctx, color);
-  graphics_context_set_stroke_width(ctx, half >= 10 ? 2 : 1);
-  for (int i = -1; i <= 1; i++) {
-    int16_t x = c.x + i * part(half, 40);
-    graphics_draw_line(ctx, GPoint(x + part(half, 10), c.y + part(half, 45)),
-                       GPoint(x - part(half, 10), c.y + part(half, 90)));
+// A filled polygon; `shape` is in percent of `half` around `c`.
+static void fill_shape(GContext *ctx, GPoint c, int16_t half, const GPoint *shape, int count,
+                       GColor color) {
+  GPoint points[8];
+  for (int i = 0; i < count && i < 8; i++) {
+    points[i] = GPoint(c.x + part(half, shape[i].x), c.y + part(half, shape[i].y));
   }
-}
-
-static void draw_snow(GContext *ctx, GPoint c, int16_t half, GColor color, GColor bg) {
-  draw_cloud(ctx, raised(c, half), part(half, 90), color, bg);
+  GPath path = { .num_points = count, .points = points };
   graphics_context_set_fill_color(ctx, color);
-  int16_t r = half >= 10 ? 2 : 1;
-  for (int i = -1; i <= 1; i++) {
-    int16_t y = c.y + (i == 0 ? part(half, 85) : part(half, 55));
-    graphics_fill_circle(ctx, GPoint(c.x + i * part(half, 40), y), r);
+  gpath_draw_filled(ctx, &path);
+}
+
+// A raindrop: round at the bottom, pointed at the top.
+static void draw_rain(GContext *ctx, GPoint c, int16_t half, GColor color) {
+  static const GPoint TIP[] = { { 0, -98 }, { 49, 3 }, { -49, 3 } };
+  fill_shape(ctx, c, half, TIP, ARRAY_LENGTH(TIP), color);
+  graphics_context_set_fill_color(ctx, color);
+  graphics_fill_circle(ctx, GPoint(c.x, c.y + part(half, 27)), part(half, 55));
+}
+
+static GPoint toward(GPoint from, int32_t angle, int32_t dist) {
+  return GPoint(from.x + (int16_t)(sin_lookup(angle) * dist / TRIG_MAX_RATIO),
+                from.y - (int16_t)(cos_lookup(angle) * dist / TRIG_MAX_RATIO));
+}
+
+// A six-armed snowflake with a small V on each arm.
+static void draw_snow(GContext *ctx, GPoint c, int16_t half, GColor color) {
+  graphics_context_set_stroke_color(ctx, color);
+  graphics_context_set_stroke_width(ctx, half >= 14 ? 3 : 2);
+  for (int i = 0; i < 6; i++) {
+    int32_t angle = TRIG_MAX_ANGLE * i / 6;
+    graphics_draw_line(ctx, c, toward(c, angle, part(half, 92)));
+    GPoint fork = toward(c, angle, part(half, 52));
+    graphics_draw_line(ctx, fork, toward(fork, angle - TRIG_MAX_ANGLE / 8, part(half, 34)));
+    graphics_draw_line(ctx, fork, toward(fork, angle + TRIG_MAX_ANGLE / 8, part(half, 34)));
   }
 }
 
-static void draw_thunder(GContext *ctx, GPoint c, int16_t half, GColor color, GColor bg) {
-  draw_cloud(ctx, raised(c, half), part(half, 90), color, bg);
-  graphics_context_set_stroke_color(ctx, color);
-  graphics_context_set_stroke_width(ctx, half >= 10 ? 2 : 1);
-  GPoint a = GPoint(c.x + part(half, 10), c.y + part(half, 35));
-  GPoint b = GPoint(c.x - part(half, 14), c.y + part(half, 68));
-  GPoint d = GPoint(c.x + part(half, 12), c.y + part(half, 68));
-  GPoint e = GPoint(c.x - part(half, 10), c.y + part(half, 100));
-  graphics_draw_line(ctx, a, b);
-  graphics_draw_line(ctx, b, d);
-  graphics_draw_line(ctx, d, e);
+// A lightning bolt.
+static void draw_thunder(GContext *ctx, GPoint c, int16_t half, GColor color) {
+  // Flat ends and broad steps: thin tips fade out when filled this small.
+  static const GPoint BOLT[] = {
+    { -16, -100 }, { 44, -100 }, { 14, -18 }, { 50, -18 },
+    { -12, 100 }, { -24, 100 }, { -6, 10 }, { -46, 10 },
+  };
+  fill_shape(ctx, c, half, BOLT, ARRAY_LENGTH(BOLT), color);
 }
 
 static void draw_fog(GContext *ctx, GPoint c, int16_t half, GColor color) {
@@ -189,13 +201,13 @@ void weather_draw_icon(GContext *ctx, WeatherCondition condition, GPoint center,
       draw_fog(ctx, center, half, color);
       break;
     case WEATHER_RAIN:
-      draw_rain(ctx, offset(center, half, 0, -10), half, color, bg);
+      draw_rain(ctx, center, half, color);
       break;
     case WEATHER_SNOW:
-      draw_snow(ctx, offset(center, half, 0, -10), half, color, bg);
+      draw_snow(ctx, center, half, color);
       break;
     case WEATHER_THUNDER:
-      draw_thunder(ctx, offset(center, half, 0, -17), half, color, bg);
+      draw_thunder(ctx, center, half, color);
       break;
     case WEATHER_UNKNOWN:
     default:
@@ -208,8 +220,8 @@ int16_t weather_icon_half_width(WeatherCondition condition, int16_t half) {
   static const uint8_t WIDTH[WEATHER_CONDITION_COUNT] = {
     [WEATHER_UNKNOWN] = 0,      [WEATHER_CLEAR_DAY] = 100,    [WEATHER_CLEAR_NIGHT] = 66,
     [WEATHER_PARTLY_DAY] = 88,  [WEATHER_PARTLY_NIGHT] = 75,  [WEATHER_CLOUDY] = 75,
-    [WEATHER_FOG] = 85,         [WEATHER_RAIN] = 62,          [WEATHER_SNOW] = 62,
-    [WEATHER_THUNDER] = 62,
+    [WEATHER_FOG] = 85,         [WEATHER_RAIN] = 50,          [WEATHER_SNOW] = 82,
+    [WEATHER_THUNDER] = 37,
   };
   return condition < WEATHER_CONDITION_COUNT ? part(half, WIDTH[condition]) : 0;
 }

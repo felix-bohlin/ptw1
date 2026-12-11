@@ -434,25 +434,44 @@ static bool weather_fresh(void) {
   return weather_is_fresh(&s_weather, time(NULL));
 }
 
-// The next rain, snow or thunder in the slot's bold accent style, if any.
+// The forecast is drawn a size up from the other slot text so its icon and
+// time are easy to read at a glance.
+static int16_t forecast_font_size(void) {
+  return s_large_screen ? 28 : 24;
+}
+
+// Height of a capital letter in a Gothic font of this size.
+static int16_t cap_height(int16_t font_size) {
+  return font_size * 3 / 5;
+}
+
+static GFont gothic(int16_t font_size, bool bold) {
+  switch (font_size) {
+    case 28: return fonts_get_system_font(bold ? FONT_KEY_GOTHIC_28_BOLD : FONT_KEY_GOTHIC_28);
+    case 24: return fonts_get_system_font(bold ? FONT_KEY_GOTHIC_24_BOLD : FONT_KEY_GOTHIC_24);
+    default: return fonts_get_system_font(bold ? FONT_KEY_GOTHIC_18_BOLD : FONT_KEY_GOTHIC_18);
+  }
+}
+
+// The next rain, snow or thunder in bold accent, if any.
 static bool forecast_icon_text(IconText *it) {
   if (s_weather.next_condition == WEATHER_UNKNOWN) {
     return false;
   }
-  int16_t line = line_height();
+  int16_t size = forecast_font_size();
   *it = (IconText){
     .condition = (WeatherCondition)s_weather.next_condition,
-    .half = line * 9 / 20,
+    .half = size / 2,
     .text = s_forecast_text,
-    .font = font(FONT_KEY_GOTHIC_18_BOLD, FONT_KEY_GOTHIC_24_BOLD),
-    .font_size = line,
+    .font = gothic(size, true),
+    .font_size = size,
     .color = color_accent(),
   };
   return true;
 }
 
 static GFont temperature_font(void) {
-  return font(FONT_KEY_GOTHIC_18, FONT_KEY_GOTHIC_24);
+  return gothic(line_height(), false);
 }
 
 // Condition icon on the first line, temperature on the second.
@@ -466,13 +485,13 @@ static void draw_weather(GContext *ctx, const Face *f, GPoint center) {
                      top + line, px(f, 56));
 }
 
-// One line of text centered on `center`.
-static void draw_temperature(GContext *ctx, GPoint center) {
+// The temperature, centered on `center`, in a Gothic font of `font_size`.
+static void draw_temperature(GContext *ctx, GPoint center, int16_t font_size) {
   const char *text = s_weather_text;
-  int16_t line = line_height();
-  GFont text_font = temperature_font();
-  draw_text_at(ctx, text, text_font, line, color_fg(),
-               center.x - text_ink_width(text, text_font, line) / 2, row_top(center.y, line));
+  GFont text_font = gothic(font_size, false);
+  draw_text_at(ctx, text, text_font, font_size, color_fg(),
+               center.x - text_ink_width(text, text_font, font_size) / 2,
+               row_top(center.y, font_size));
 }
 
 // Icon and when it starts ("5h", or a weekday a day or more ahead). Just the
@@ -484,33 +503,39 @@ static void draw_forecast(GContext *ctx, GPoint center) {
   }
 }
 
-// Temperature over the forecast; the temperature alone, centered, if there is
-// no forecast.
+// Temperature over the (larger) forecast; the temperature alone, centered, if
+// there is no forecast.
 static void draw_temp_forecast(GContext *ctx, GPoint center) {
   IconText it;
+  int16_t line = line_height();
   if (!forecast_icon_text(&it)) {
-    draw_temperature(ctx, center);
+    draw_temperature(ctx, center, line);
     return;
   }
-  int16_t line = line_height();
-  draw_temperature(ctx, GPoint(center.x, center.y - line / 2));
-  draw_icon_text(ctx, &it, center.x - icon_text_width(&it) / 2, center.y + line / 2);
+  int16_t temp_h = cap_height(line);
+  int16_t forecast_h = 2 * it.half;
+  int16_t gap = line / 4;
+  int16_t top = center.y - (temp_h + gap + forecast_h) / 2;
+  draw_temperature(ctx, GPoint(center.x, top + temp_h / 2), line);
+  draw_icon_text(ctx, &it, center.x - icon_text_width(&it) / 2,
+                 top + temp_h + gap + forecast_h / 2);
 }
 
 // Temperature and forecast side by side.
 static void draw_temp_forecast_line(GContext *ctx, const Face *f, GPoint center) {
   IconText it;
   if (!forecast_icon_text(&it)) {
-    draw_temperature(ctx, center);
+    draw_temperature(ctx, center, line_height());
     return;
   }
+  // The temperature matches the forecast's size so the line reads evenly.
   const char *text = s_weather_text;
-  int16_t line = line_height();
-  GFont text_font = temperature_font();
-  int16_t temp_w = text_ink_width(text, text_font, line);
+  GFont text_font = gothic(it.font_size, false);
+  int16_t temp_w = text_ink_width(text, text_font, it.font_size);
   int16_t space = px(f, 8);
   int16_t left = center.x - (temp_w + space + icon_text_width(&it)) / 2;
-  draw_text_at(ctx, text, text_font, line, color_fg(), left, row_top(center.y, line));
+  draw_text_at(ctx, text, text_font, it.font_size, color_fg(), left,
+               row_top(center.y, it.font_size));
   draw_icon_text(ctx, &it, left + temp_w + space, center.y);
 }
 
@@ -530,7 +555,7 @@ static void draw_slot(GContext *ctx, const Face *f, SlotKind kind, GPoint center
       draw_weather(ctx, f, center);
       break;
     case SLOT_TEMPERATURE:
-      draw_temperature(ctx, center);
+      draw_temperature(ctx, center, line_height());
       break;
     case SLOT_FORECAST:
       draw_forecast(ctx, center);
