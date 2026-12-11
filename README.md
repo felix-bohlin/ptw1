@@ -36,6 +36,9 @@ An analog watchface for the **Pebble Time 2** and **Pebble Round 2**, built with
 | Weather city | Any city, or empty for the phone's location | Empty |
 | Pause weather updates | Off, or a from/to hour range | Off |
 
+- On the light background, the accent colors paler than the default (Yellow, Cyan, Mint Green,
+  Green, Chrome Yellow and Light Gray) are drawn a third of the way toward black, so the minute
+  hand, weekday, icons and forecast stay readable on white. The others are drawn as they are.
 - **Date** shows the weekday in the accent color and the day of the month below it, for example
   `WED 28`. The weekday follows the watch's language (for example `ONS 28` in Swedish), which
   needs that language pack installed on the watch.

@@ -133,24 +133,48 @@ static GColor color_fg(void) {
   return s_settings.theme == THEME_LIGHT ? GColorBlack : GColorWhite;
 }
 
-static GColor color_accent(void) {
-  return PBL_IF_COLOR_ELSE(((GColor){ .argb = s_settings.accent_argb }), color_fg());
-}
-
 #if defined(PBL_COLOR)
 // One 2-bit color channel moved a third of the way toward black.
 static uint8_t mute_channel(int c) {
   return (uint8_t)((2 * c + 1) / 3);
 }
+
+// `c` a third of the way toward black, keeping its hue.
+static GColor darker(GColor c) {
+  return (GColor){ .a = 3, .r = mute_channel(c.r), .g = mute_channel(c.g), .b = mute_channel(c.b) };
+}
+
+// Relative luminance in thousandths (as in WCAG), from the linear light of
+// each of a 2-bit channel's four levels.
+static int32_t luminance(GColor c) {
+  static const int32_t LINEAR[4] = { 0, 91, 402, 1000 };
+  return (2126 * LINEAR[c.r] + 7152 * LINEAR[c.g] + 722 * LINEAR[c.b]) / 10000;
+}
 #endif
 
-// The accent toned down for the corner icons: a third of the way toward black,
-// keeping its hue. Quieter than the accent on a dark background; on a light one
-// a paler tint would all but vanish, so it is darker and duller instead.
+// The accent as drawn: the minute hand, weekday, icons and the like. On the
+// light background an accent paler than the default Picton Blue (Yellow, Cyan,
+// Mint Green, Green, Chrome Yellow, Light Gray) would look faint, so it is drawn
+// a third of the way toward black instead.
+static GColor color_accent(void) {
+#if defined(PBL_COLOR)
+  GColor a = { .argb = s_settings.accent_argb };
+  if (s_settings.theme == THEME_LIGHT && luminance(a) > luminance(GColorPictonBlue)) {
+    return darker(a);
+  }
+  return a;
+#else
+  return color_fg();
+#endif
+}
+
+// The accent toned down for the corner icons: the chosen accent a third of the
+// way toward black. Quieter than the accent on a dark background; on a light one
+// a paler tint would all but vanish, so it is darker and duller instead. (With
+// the pale accents above, on light it is the same as the accent.)
 static GColor color_muted_accent(void) {
 #if defined(PBL_COLOR)
-  GColor a = color_accent();
-  return (GColor){ .a = 3, .r = mute_channel(a.r), .g = mute_channel(a.g), .b = mute_channel(a.b) };
+  return darker((GColor){ .argb = s_settings.accent_argb });
 #else
   return color_fg();
 #endif
