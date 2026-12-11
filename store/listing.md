@@ -22,8 +22,8 @@ Pick what goes at 3, 6 and 9 o'clock:
 - Date, in your watch's language
 - Battery level
 - Weather: condition icon and temperature
-- Next bad weather: when the next rain, snow or thunder starts ("5h", or the weekday), up to a
-  week ahead
+- Next bad weather: when the next rain, snow or thunder starts ("25m", "5h", or the weekday), up
+  to a week ahead, with weather radar for the next two hours in the Nordic countries
 - Temperature with the next bad weather, stacked or on one line
 - Steps and heart rate from Pebble Health
 
@@ -31,9 +31,11 @@ Small corner icons show Quiet Time, low battery and, if you want, a lost phone c
 optional buzz when it drops.
 
 Make it yours: Classic, Minimal or Bold look, optional minute ticks, 12 accent colors, dark or
-light background, °C or °F. Weather comes from Open-Meteo, for your phone's location or a city you
-choose, every 30 minutes, with optional pause hours. The face shrinks to fit above Timeline Quick
+light background, °C or °F. Weather for your phone's location or a city you choose, every 30
+minutes, with optional pause hours. The face shrinks to fit above Timeline Quick
 View.
+
+Weather data from MET Norway (Norwegian Meteorological Institute), CC BY 4.0.
 
 ## Release notes (1.0.0)
 
@@ -41,10 +43,10 @@ First release.
 
 ## Permissions and privacy
 
-- **Location**: sent only to Open-Meteo (api.open-meteo.com) to get the weather. Not used when no
-  complication shows weather, or when you set a city and it is found.
-- **Internet**: only api.open-meteo.com (weather) and geocoding-api.open-meteo.com (looking up the
-  city you type).
+- **Location**: sent only to MET Norway (api.met.no), rounded to about 1 km, to get the weather.
+  Not used when no complication shows weather, or when you set a city and it is found.
+- **Internet**: only api.met.no (weather) and geocoding-api.open-meteo.com (looking up the city you
+  type).
 - **Health**: steps and heart rate, read on the watch and never sent anywhere. Only used if you
   pick the Steps or Heart rate complication.
 

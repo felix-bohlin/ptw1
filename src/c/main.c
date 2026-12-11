@@ -774,10 +774,14 @@ static void update_forecast_text(void) {
   if (ahead <= 0) {
     return;
   }
-  int32_t hours = (ahead + 30 * 60) / (60 * 60);
-  if (hours < 1) {
-    hours = 1;
+  // Within the hour the radar gives the time to a few minutes: show it to the
+  // nearest five.
+  if (ahead < 55 * 60) {
+    int32_t minutes = (ahead + 150) / 300 * 5;
+    snprintf(s_forecast_text, sizeof(s_forecast_text), "%dm", (int)(minutes < 5 ? 5 : minutes));
+    return;
   }
+  int32_t hours = (ahead + 30 * 60) / (60 * 60);
   if (hours < 24) {
     snprintf(s_forecast_text, sizeof(s_forecast_text), "%dh", (int)hours);
   } else {

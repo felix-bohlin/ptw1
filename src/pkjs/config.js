@@ -202,12 +202,15 @@ function html(s, resolvedCity) {
     '<div class="row"><span>From</span>' + hours('WEATHER_PAUSE_START', pauseStart) + '</div>' +
     '<div class="row"><span>To</span>' + hours('WEATHER_PAUSE_END', pauseEnd) + '</div>' +
     '</div>' +
-    '<div class="note">Updates every 30 minutes from Open-Meteo. Leave the city empty to use your ' +
+    '<div class="note">Updates every 30 minutes. Leave the city empty to use your ' +
     'phone\'s location. No updates during the pause hours; after 3 hours without one the ' +
     'weather complications stay empty.</div>' +
     '<div class="note">Next bad weather looks up to a week ahead for rain, snow or thunder and ' +
-    'shows the hours until it starts, or the weekday if it is a day or more away. Just the icon ' +
-    'while it is happening, and nothing when none is forecast.</div></div>' +
+    'shows the minutes or hours until it starts, or the weekday if it is a day or more away. ' +
+    'Just the icon while it is happening, and nothing when none is forecast. In Norway, Sweden, ' +
+    'Finland and Denmark the next two hours come from weather radar.</div>' +
+    '<div class="note">Weather data from MET Norway (CC BY 4.0). Outside the Nordic countries ' +
+    'MET Norway asks apps to fetch a forecast at most every 3 hours.</div></div>' +
     '<button id="save">Save</button>' +
     '<script>' + SCRIPT + '</script></body></html>';
 }

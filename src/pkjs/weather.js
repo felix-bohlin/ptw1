@@ -1,6 +1,8 @@
-// Fetches the current weather and the next rain, snow or thunder from
-// Open-Meteo (free, no API key) for either a fixed city or the phone's
-// location. ES5 for every PebbleKit JS runtime.
+// Fetches the current weather and the next rain, snow or thunder from MET
+// Norway (the forecast behind Yr; free, no API key) for either a fixed city or
+// the phone's location. In the Nordic countries MET Norway's radar nowcast
+// decides whether it is raining or snowing now and in the next two hours.
+// ES5 for every PebbleKit JS runtime.
 
 // Keep in sync with WeatherCondition in src/c/weather.h.
 var CONDITION = {
@@ -18,50 +20,76 @@ var CONDITION = {
 
 var COORDS_KEY = 'ptw1-last-coords';
 var GEOCODE_KEY_PREFIX = 'ptw1-geocode:';
+var FORECAST_KEY = 'ptw1-forecast';
 
-// WMO weather interpretation codes, as used by Open-Meteo.
-function condition(code, isDay) {
-  if (code === 0 || code === 1) {
-    return isDay ? CONDITION.CLEAR_DAY : CONDITION.CLEAR_NIGHT;
+var FORECAST_URL = 'https://api.met.no/weatherapi/locationforecast/2.0/compact';
+var NOWCAST_URL = 'https://api.met.no/weatherapi/nowcast/2.0/complete';
+// MET Norway's terms require an identifying User-Agent.
+var USER_AGENT = 'PTW1/1.0 github.com/felix-bohlin/ptw1';
+// MET Norway's terms: ask for the same place no more often than this.
+var NORDIC_MIN_AGE_S = 30 * 60;
+var WORLD_MIN_AGE_S = 3 * 60 * 60;
+
+// MET Norway weather symbols ("lightrainshowers_day", "cloudy", ...).
+// Sleet counts as rain: it is wet, and a snowflake would promise snow.
+function condition(symbol) {
+  var parts = String(symbol || '').split('_');
+  var name = parts[0], night = parts[1] === 'night' || parts[1] === 'polartwilight';
+  if (!name) {
+    return CONDITION.UNKNOWN;
   }
-  if (code === 2) {
-    return isDay ? CONDITION.PARTLY_DAY : CONDITION.PARTLY_NIGHT;
+  if (/thunder/.test(name)) {
+    return CONDITION.THUNDER;
   }
-  if (code === 3) {
-    return CONDITION.CLOUDY;
-  }
-  if (code === 45 || code === 48) {
-    return CONDITION.FOG;
-  }
-  if ((code >= 51 && code <= 67) || (code >= 80 && code <= 82)) {
+  if (/rain|sleet/.test(name)) {
     return CONDITION.RAIN;
   }
-  if ((code >= 71 && code <= 77) || code === 85 || code === 86) {
+  if (/snow/.test(name)) {
     return CONDITION.SNOW;
   }
-  if (code >= 95 && code <= 99) {
-    return CONDITION.THUNDER;
+  if (name === 'fog') {
+    return CONDITION.FOG;
+  }
+  if (name === 'cloudy') {
+    return CONDITION.CLOUDY;
+  }
+  if (name === 'partlycloudy' || name === 'fair') {
+    return night ? CONDITION.PARTLY_NIGHT : CONDITION.PARTLY_DAY;
+  }
+  if (name === 'clearsky') {
+    return night ? CONDITION.CLEAR_NIGHT : CONDITION.CLEAR_DAY;
   }
   return CONDITION.UNKNOWN;
 }
 
+// Calls onSuccess(data, xhr) with the parsed JSON, or onError(message, status).
 function getJSON(url, onSuccess, onError) {
   var xhr = new XMLHttpRequest();
   xhr.onload = function () {
     if (xhr.status < 200 || xhr.status >= 300) {
-      onError('HTTP ' + xhr.status);
+      onError('HTTP ' + xhr.status, xhr.status);
       return;
     }
+    var data;
     try {
-      onSuccess(JSON.parse(xhr.responseText));
+      data = JSON.parse(xhr.responseText);
     } catch (e) {
-      onError('bad JSON');
+      onError('bad JSON', xhr.status);
+      return;
     }
+    onSuccess(data, xhr);
   };
   xhr.onerror = function () {
-    onError('network error');
+    onError('network error', 0);
   };
   xhr.open('GET', url);
+  if (url.indexOf('https://api.met.no/') === 0) {
+    try {
+      xhr.setRequestHeader('User-Agent', USER_AGENT);
+    } catch (e) {
+      // A runtime that refuses to set it sends its own.
+    }
+  }
   xhr.send();
 }
 
@@ -192,43 +220,196 @@ function isBad(cond) {
   return cond === CONDITION.RAIN || cond === CONDITION.SNOW || cond === CONDITION.THUNDER;
 }
 
-// The first hour, starting with the one in progress, with rain, snow or
-// thunder: { condition, time (seconds since 1970) }, or null if none.
-function nextBadWeather(hourly, now) {
-  var times = (hourly && hourly.time) || [];
-  var codes = (hourly && hourly.weather_code) || [];
-  for (var i = 0; i < times.length && i < codes.length; i++) {
-    if (times[i] + 3600 <= now) {
-      continue;  // already over
-    }
-    var cond = condition(codes[i], true);
-    if (isBad(cond)) {
-      return { condition: cond, time: times[i] };
+function seconds(isoTime) {
+  return Math.floor(Date.parse(isoTime) / 1000);
+}
+
+// Locationforecast -> [{ t, temp, symbol, span }], where `symbol` describes the
+// `span` seconds from `t`: hourly for about two days, then six-hourly.
+function parseForecast(data) {
+  var series = [];
+  var timeseries = (data && data.properties && data.properties.timeseries) || [];
+  timeseries.forEach(function (step) {
+    var d = step.data || {};
+    var details = (d.instant && d.instant.details) || {};
+    var hour = d.next_1_hours && d.next_1_hours.summary;
+    var six = d.next_6_hours && d.next_6_hours.summary;
+    series.push({
+      t: seconds(step.time),
+      temp: details.air_temperature,
+      symbol: hour ? hour.symbol_code : six ? six.symbol_code : null,
+      span: hour ? 3600 : six ? 6 * 3600 : 0
+    });
+  });
+  return series.filter(function (s) {
+    return !isNaN(s.t) && typeof s.temp === 'number';
+  });
+}
+
+// Nowcast -> { temp, symbol, radar, steps: [{ t, rate }] }. `radar` is false
+// when radar data is missing for the place, so `steps` can't be trusted.
+function parseNowcast(data) {
+  var props = data && data.properties;
+  var timeseries = (props && props.timeseries) || [];
+  if (!timeseries.length) {
+    return null;
+  }
+  var first = timeseries[0].data || {};
+  var details = (first.instant && first.instant.details) || {};
+  var summary = first.next_1_hours && first.next_1_hours.summary;
+  return {
+    temp: details.air_temperature,
+    symbol: summary ? summary.symbol_code : null,
+    radar: !!(props.meta && props.meta.radar_coverage === 'ok'),
+    steps: timeseries.map(function (step) {
+      var d = step.data && step.data.instant && step.data.instant.details;
+      return { t: seconds(step.time), rate: (d && d.precipitation_rate) || 0 };
+    })
+  };
+}
+
+// The forecast step covering `t`, or the first one if `t` is earlier.
+function stepAt(series, t) {
+  var found = series[0];
+  for (var i = 0; i < series.length && series[i].t <= t; i++) {
+    found = series[i];
+  }
+  return found;
+}
+
+// Temperature at `now`, between the forecast's hourly values.
+function temperatureAt(series, now) {
+  for (var i = 0; i + 1 < series.length; i++) {
+    var a = series[i], b = series[i + 1];
+    if (a.t <= now && now < b.t) {
+      return a.temp + (b.temp - a.temp) * (now - a.t) / (b.t - a.t);
     }
   }
-  return null;
+  return series[now < series[0].t ? 0 : series.length - 1].temp;
+}
+
+// Rain, snow or thunder for precipitation the radar sees at `t`: what the
+// nowcast or else the forecast says falls, or by temperature if neither says.
+function precipitationAt(series, nowcast, t, temp) {
+  var nowSymbol = condition(nowcast && nowcast.symbol);
+  if (isBad(nowSymbol)) {
+    return nowSymbol;
+  }
+  var forecast = condition(stepAt(series, t).symbol);
+  if (isBad(forecast)) {
+    return forecast;
+  }
+  return temp <= 0 ? CONDITION.SNOW : CONDITION.RAIN;
+}
+
+// The watch's reading for `now` (seconds) from the forecast series and,
+// where there is one, the nowcast.
+function reading(series, nowcast, now) {
+  var temp = nowcast && typeof nowcast.temp === 'number' ? nowcast.temp : temperatureAt(series, now);
+  var radar = !!(nowcast && nowcast.radar && nowcast.steps.length);
+  var current = condition((radar && nowcast.symbol) || stepAt(series, now).symbol);
+  var next = null;
+  var searchFrom = now;
+  if (radar) {
+    // The radar decides the next two hours, and whether it is wet now.
+    var steps = nowcast.steps;
+    for (var i = 0; i < steps.length && !next; i++) {
+      if (steps[i].rate > 0) {
+        next = { condition: precipitationAt(series, nowcast, steps[i].t, temp), time: steps[i].t };
+      }
+    }
+    var wetNow = next && next.time <= now;
+    if (wetNow) {
+      current = next.condition;
+    } else if (isBad(current)) {
+      current = CONDITION.CLOUDY;
+    }
+    searchFrom = steps[steps.length - 1].t + 5 * 60;
+  }
+  for (var j = 0; j < series.length && !next; j++) {
+    var s = series[j];
+    if (!s.span || s.t + s.span <= searchFrom) {
+      continue;
+    }
+    if (s.t >= now + FORECAST_DAYS * 24 * 60 * 60) {
+      break;
+    }
+    var cond = condition(s.symbol);
+    if (isBad(cond)) {
+      next = { condition: cond, time: radar ? Math.max(s.t, searchFrom) : s.t };
+    }
+  }
+  return {
+    WEATHER_TEMP: Math.round(temp * 10),
+    WEATHER_CONDITION: current,
+    WEATHER_NEXT_CONDITION: next ? next.condition : CONDITION.UNKNOWN,
+    WEATHER_NEXT_TIME: next ? next.time : 0
+  };
+}
+
+function coordsQuery(coords) {
+  return '?lat=' + coords.lat.toFixed(2) + '&lon=' + coords.lon.toFixed(2);
+}
+
+// The forecast for `coords`, reusing the last one while MET Norway asks us to:
+// until its Expires time, and at least 30 minutes in the Nordic countries or
+// 3 hours elsewhere. Calls onSuccess(cacheEntry).
+function forecast(coords, now, onSuccess, onError) {
+  var key = coordsQuery(coords);
+  var cached = readJSON(FORECAST_KEY);
+  if (cached && cached.key === key) {
+    var minAge = cached.nordic === false ? WORLD_MIN_AGE_S : NORDIC_MIN_AGE_S;
+    if (now < Math.max(cached.expires || 0, cached.fetched + minAge) && now >= cached.fetched) {
+      onSuccess(cached);
+      return;
+    }
+  }
+  getJSON(FORECAST_URL + key, function (data, xhr) {
+    var series = parseForecast(data);
+    if (!series.length) {
+      onError('unexpected response');
+      return;
+    }
+    var expires = null;
+    try {
+      expires = Math.floor(Date.parse(xhr.getResponseHeader('Expires')) / 1000) || null;
+    } catch (e) {
+      expires = null;
+    }
+    onSuccess({
+      key: key,
+      fetched: now,
+      expires: expires,
+      nordic: cached && cached.key === key ? cached.nordic : null,
+      series: series
+    });
+  }, onError);
 }
 
 // Calls onReading({ WEATHER_TEMP: tenths of a degree C, WEATHER_CONDITION,
 // WEATHER_NEXT_CONDITION: 0 for none, WEATHER_NEXT_TIME: when it starts }).
 function fetchWeather(city, onReading, onError) {
   locate(city, function (coords) {
-    var url = 'https://api.open-meteo.com/v1/forecast' +
-      '?current=temperature_2m,weather_code,is_day&hourly=weather_code' +
-      '&forecast_days=' + FORECAST_DAYS + '&timeformat=unixtime&timezone=auto' +
-      '&latitude=' + coords.lat.toFixed(3) + '&longitude=' + coords.lon.toFixed(3);
-    getJSON(url, function (data) {
-      var current = data && data.current;
-      if (!current || typeof current.temperature_2m !== 'number') {
-        onError('unexpected response');
+    var now = Math.floor(Date.now() / 1000);
+    forecast(coords, now, function (entry) {
+      function done(nowcast) {
+        localStorage.setItem(FORECAST_KEY, JSON.stringify(entry));
+        onReading(reading(entry.series, nowcast, now));
+      }
+      if (entry.nordic === false) {
+        done(null);
         return;
       }
-      var next = nextBadWeather(data.hourly, Math.floor(Date.now() / 1000));
-      onReading({
-        WEATHER_TEMP: Math.round(current.temperature_2m * 10),
-        WEATHER_CONDITION: condition(current.weather_code, current.is_day === 1),
-        WEATHER_NEXT_CONDITION: next ? next.condition : CONDITION.UNKNOWN,
-        WEATHER_NEXT_TIME: next ? next.time : 0
+      // Nowcast covers only the Nordic countries and answers 422 elsewhere.
+      getJSON(NOWCAST_URL + entry.key, function (data) {
+        entry.nordic = true;
+        done(parseNowcast(data));
+      }, function (err, status) {
+        if (status === 422) {
+          entry.nordic = false;
+        }
+        console.log('PTW1 nowcast: ' + err);
+        done(null);
       });
     }, onError);
   }, onError);

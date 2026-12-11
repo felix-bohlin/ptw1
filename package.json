@@ -34,7 +34,7 @@
         "name": "Internet",
         "parameters": {
           "domains": [
-            "api.open-meteo.com",
+            "api.met.no",
             "geocoding-api.open-meteo.com"
           ]
         }

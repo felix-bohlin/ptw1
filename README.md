@@ -58,28 +58,45 @@ the icons move in to clear them.
 - **Weather** shows a condition icon (clear, partly cloudy, cloudy, fog, rain, snow, thunder; day
   and night variants) over the current temperature. See below.
 - **Temperature** shows just the current temperature.
-- **Next bad weather** shows when the next rain, snow or thunder starts, with its icon: hours ahead
-  (`5h`), or the weekday (`FRI`, in the watch's language) when it is a day or more away. Only the
-  icon while it is happening, and nothing when none is forecast within a week. Fog and clouds
-  don't count.
+- **Next bad weather** shows when the next rain, snow or thunder starts, with its icon: minutes
+  ahead to the nearest five (`25m`) within the hour, then hours (`5h`), or the weekday (`FRI`, in
+  the watch's language) when it is a day or more away. Only the icon while it is happening, and
+  nothing when none is forecast within a week. Fog and clouds don't count; sleet counts as rain.
 - **Temp over bad weather** and **Temp beside bad weather** show the temperature and the forecast
   stacked or on one line.
   With nothing forecast, the temperature is shown alone.
 
 ## Weather
 
-- Data comes from [Open-Meteo](https://open-meteo.com/), which is free and needs no API key. The
-  phone fetches it and sends it to the watch.
+- Weather data from [MET Norway](https://api.met.no/) (the Norwegian Meteorological Institute),
+  under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). It is free and needs no API
+  key. The phone fetches it and sends it to the watch.
+  - [Locationforecast](https://api.met.no/weatherapi/locationforecast/2.0/documentation): hourly
+    for about two days, then every 6 hours. It gives the temperature, the condition and the next
+    rain, snow or thunder up to a week ahead.
+  - [Nowcast](https://api.met.no/weatherapi/nowcast/2.0/documentation): weather radar in 5-minute
+    steps for the next two hours, in Norway, Sweden, Finland and Denmark. Where it covers, it
+    decides whether it is raining or snowing now and when it starts within those two hours, so
+    a forecast model's rain or snow that the radar doesn't see is not shown. Rain, snow or
+    thunder is taken from Nowcast's symbol, then the forecast's, then the temperature (at or
+    below 0 °C is snow).
+  - Requests send a `User-Agent` naming the app and this repository, as MET Norway's
+    [terms](https://api.met.no/doc/TermsOfService) require. Coordinates are rounded to 2 decimals
+    (about 1 km).
+  - The phone reuses a forecast until MET Norway's `Expires` time, and for at least 30 minutes in
+    the Nordic countries or 3 hours elsewhere, as the terms ask. Outside the Nordics the watch
+    still asks every 30 minutes but gets the same forecast for 3 hours; the countdown to the next
+    rain still runs on the watch.
 - The watch asks for a new reading every 30 minutes while the phone is connected. Nothing is
-  fetched when no slot shows weather, or during the pause hours.
-- Each reading includes an hourly forecast for 7 days, which the phone reduces to the first hour
-  of rain, snow or thunder. The watch counts down to it on its own between readings.
+  fetched when no slot shows weather, or during the pause hours. It counts down to the next bad
+  weather on its own between readings.
 - If the last reading is more than 3 hours old (or there is none yet), the weather slots are left
   empty.
 - Location: the phone's location, unless a city is set in settings. The city is looked up in the
   phone's language first (so `Göteborg` works on a Swedish phone), then in English. The settings
   page shows which place was found, or that none was.
-- The app declares the `Location` permission and Internet access to `api.open-meteo.com` and
+- City lookup uses [Open-Meteo's geocoding](https://open-meteo.com/en/docs/geocoding-api).
+- The app declares the `Location` permission and Internet access to `api.met.no` and
   `geocoding-api.open-meteo.com` in `usesPermissions`; the Pebble phone app refuses anything
   else. It also declares `Health`, for the steps and heart rate complications.
 
@@ -130,4 +147,4 @@ commands to publish.
   icons.
 - `src/c/icons.c`, `src/c/icons.h`: the steps, heart and disconnected icons, and shape helpers.
 - `src/pkjs/index.js`: opens the settings page, sends settings and weather readings to the watch.
-- `src/pkjs/weather.js`: location, city lookup and the Open-Meteo request.
+- `src/pkjs/weather.js`: location, city lookup and the MET Norway requests.
