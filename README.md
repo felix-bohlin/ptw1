@@ -118,13 +118,16 @@ The phone gets the weather and sends it to the watch. **Weather from** picks whe
 - The temperature, condition, and today's high and low are the Weather app's. They arrive in the
   unit the Pebble app is set to and are converted to PTW1's. Between the sunset and sunrise the
   Pebble app gives, clear and partly cloudy skies get their night icons.
-- **Next bad weather** is rain or snow now if the Weather app's current condition is rain or snow.
-  Otherwise it is the first day, up to a week ahead, that the Weather app forecasts rain or snow
-  for. The day's forecast decides, as in the Weather app: an hour of snow in the hourly forecast
-  on a day forecast partly cloudy doesn't count. The hourly forecast (today and tomorrow) only
-  says when it starts that day, from its first rainy or snowy hour; without one, noon. Today
-  counts only while such an hour is still to come, after the current one (whose weather is the
-  current condition). The Pebble app's conditions have no thunder or fog.
+- **Next bad weather** follows the Weather app's main screen, which shows the current condition
+  for today and then a forecast for each day from tomorrow on. It is rain or snow now if the
+  current condition is rain or snow; otherwise the first day from tomorrow, up to a week ahead,
+  forecast rain or snow. The day's forecast decides: a snowy hour in the hourly forecast on a day
+  forecast partly cloudy doesn't count, and neither do today's later hours, which the Weather app
+  shows only on its hourly dial. The hourly forecast (today and tomorrow) only says when the rain
+  or snow starts that day, from its first rainy or snowy hour; without one, noon. The Pebble
+  app's conditions have no thunder or fog.
+- The settings page shows what the Pebble app last said: the condition and temperature, the
+  coming days' forecasts and the next bad weather the watch got from them.
 - The phone passes the weather on whenever the Pebble app's changes, as well as when the watch
   asks.
 - It needs the Pebble app's **plugins**, a preview that is off until you turn it on in the

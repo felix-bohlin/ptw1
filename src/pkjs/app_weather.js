@@ -135,13 +135,14 @@ function badHour(hours, now, from, to) {
   return null;
 }
 
-// The next rain or snow the Weather app shows: now, if its current condition
-// is rain or snow; else the first day, up to a week ahead, that its forecast
-// for the day is rain or snow. The day's forecast decides, as in the Weather
-// app: a rainy or snowy hour on a day forecast dry doesn't count. The hours
-// (today's and tomorrow's) only say when it starts that day: at the first such
-// hour, or else at noon. Today counts only while such an hour is still to
-// come. Without day forecasts, the hours alone decide. Null if none.
+// The next rain or snow as the watch's Weather app shows it on its main screen:
+// now, if the current condition is rain or snow; else the first day from
+// tomorrow, up to a week ahead, forecast rain or snow. Like that screen, it
+// leaves out today's later hours (the Weather app has them only on its hourly
+// dial) and goes by each day's forecast, not its hours: the hours (today's and
+// tomorrow's) only say when the rain or snow starts that day, at the first
+// such hour, or else at noon. Without day forecasts, the hours from tomorrow
+// on decide. Null if none.
 function nextBad(instance, current, now) {
   if (isBad(current)) {
     return { condition: current, time: now - now % HOUR };
@@ -150,26 +151,39 @@ function nextBad(instance, current, now) {
   var hours = series(instance, 'hourly_condition_code', 'longText');
   var days = series(instance, 'daily_condition_code', 'longText');
   if (!days) {
-    return badHour(hours, now, now, limit);
+    if (!hours) {
+      return null;
+    }
+    var tomorrow = hours.start + (Math.floor((now - hours.start) / DAY) + 1) * DAY;
+    return badHour(hours, now, tomorrow, limit);
   }
   for (var d = 0; d < days.values.length; d++) {
-    var dayStart = days.start + d * days.step, dayEnd = dayStart + days.step;
+    var dayStart = days.start + d * days.step;
     var dayCond = condition(days.values[d], false);
-    if (dayEnd <= now || !isBad(dayCond)) {
-      continue;
+    if (dayStart <= now || !isBad(dayCond)) {
+      continue;  // today or earlier, or a dry day
     }
     if (dayStart + days.step / 2 >= limit) {
       return null;  // a week ahead, as the noon its time would be
     }
-    var hour = badHour(hours, now, Math.max(now, dayStart), dayEnd);
-    if (hour) {
-      return { condition: dayCond, time: hour.time };
-    }
-    if (dayStart > now) {
-      return { condition: dayCond, time: dayStart + days.step / 2 };
-    }
+    var hour = badHour(hours, now, dayStart, dayStart + days.step);
+    return { condition: dayCond, time: hour ? hour.time : dayStart + days.step / 2 };
   }
   return null;
+}
+
+// The day forecasts from tomorrow on, as the Weather app's main screen lists
+// them, for the settings page: [[noon (seconds), condition code], ...].
+function comingDays(instance, now, count) {
+  var days = series(instance, 'daily_condition_code', 'longText');
+  var out = [];
+  for (var d = 0; days && d < days.values.length && out.length < count; d++) {
+    var dayStart = days.start + d * days.step;
+    if (dayStart > now) {
+      out.push([dayStart + days.step / 2, String(days.values[d] || 'unknown')]);
+    }
+  }
+  return out;
 }
 
 // Local midnight (seconds) starting the day `t` falls in.
@@ -322,7 +336,8 @@ function details() {
     place: text(i, 'name'),
     condition: text(i, 'condition', 'shortText') || text(i, 'condition_code'),
     phrase: text(i, 'condition', 'longText'),
-    temp: text(i, 'temperature', 'shortText')
+    temp: text(i, 'temperature', 'shortText'),
+    days: comingDays(i, Math.floor(Date.now() / 1000), 4)
   };
 }
 

@@ -202,7 +202,11 @@ function saidNote(status) {
     '"' + status.phrase + '"' : '', status.temp].filter(function (x) { return x; }).join(', ');
   var next = BAD[status.next] ? BAD[status.next] + ' ' + when(status.nextTime, status.at) :
     'none in the next week';
+  var days = (status.days || []).map(function (d) {
+    return WEEKDAYS[new Date(d[0] * 1000).getDay()].slice(0, 3) + ' ' + d[1].replace(/_/g, ' ');
+  }).join(', ');
   return ' At ' + clock(status.at) + ' it said: ' + escapeHtml(now || '?') +
+    (days ? '; coming days: ' + escapeHtml(days) : '') +
     '. Next bad weather: ' + escapeHtml(next) + '.';
 }
 
@@ -297,9 +301,9 @@ function html(s, resolvedCity, weatherStatus) {
     'needs plugins, a preview you turn on in the Pebble app\'s settings; until then the ' +
     'weather complications stay empty.</div>' +
     sourceNote(s, weatherStatus) +
-    '<div class="note">Next bad weather is the next day, up to a week ahead, that the Weather ' +
-    'app forecasts rain or snow for, from that day\'s first rainy or snowy hour if it has ' +
-    'one; or the rain or snow now, if the Weather app shows it.</div></div>' +
+    '<div class="note">Next bad weather follows the Weather app\'s main screen: the rain or ' +
+    'snow it shows now, or else the next day, up to a week ahead, it shows rain or snow for, ' +
+    'from that day\'s first rainy or snowy hour.</div></div>' +
     '<div id="source1">' +
     '<div class="row"><span>City</span><input type="text" name="CITY" placeholder="Phone location" value="' +
     escapeHtml(s.CITY) + '"></div>' +
