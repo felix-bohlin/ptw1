@@ -1,0 +1,409 @@
+// Tests for src/pkjs/weather.js, against recorded MET Norway responses and
+// made-up ones. Run with `node --test test/` (Node 18 or later, nothing to
+// install).
+//
+// The phone's XMLHttpRequest, localStorage, location and clock are faked; a
+// test's `server(url, requestHeaders)` answers each request synchronously.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const C = {
+  UNKNOWN: 0, CLEAR_DAY: 1, CLEAR_NIGHT: 2, PARTLY_DAY: 3, PARTLY_NIGHT: 4,
+  CLOUDY: 5, FOG: 6, RAIN: 7, SNOW: 8, THUNDER: 9
+};
+const USER_AGENT = 'PTW1/1.0 github.com/felix-bohlin/ptw1';
+const MINUTE = 60;
+const HOUR = 60 * MINUTE;
+
+// --- Fake phone -------------------------------------------------------------
+
+let now = 0;              // seconds
+let server = null;        // (url, requestHeaders) -> { status, body, headers }
+let requests = [];        // { url, headers }
+let logs = [];
+
+const realNow = Date.now;
+Date.now = () => now * 1000;
+test.after(() => { Date.now = realNow; });
+
+global.localStorage = {
+  data: {},
+  getItem(key) { return key in this.data ? this.data[key] : null; },
+  setItem(key, value) { this.data[key] = String(value); }
+};
+Object.defineProperty(global, 'navigator', {
+  configurable: true,
+  value: {
+    language: 'sv-SE',
+    geolocation: {
+      getCurrentPosition(ok) { ok({ coords: { latitude: 57.71, longitude: 11.97 } }); }
+    }
+  }
+});
+global.XMLHttpRequest = function () {
+  const headers = {};
+  this.open = (method, url) => { this.url = url; };
+  this.setRequestHeader = (name, value) => { headers[name] = value; };
+  this.getResponseHeader = (name) => (this.responseHeaders || {})[name.toLowerCase()] || null;
+  this.send = () => {
+    requests.push({ url: this.url, headers });
+    const answer = server(this.url, headers);
+    this.status = answer.status;
+    this.responseText = typeof answer.body === 'string' ? answer.body : JSON.stringify(answer.body);
+    this.responseHeaders = answer.headers || {};
+    this.onload();
+  };
+};
+
+const weather = require('../src/pkjs/weather.js');
+
+// A fresh phone at `iso` (UTC): nothing cached, no requests made.
+function reset(iso) {
+  now = Math.floor(Date.parse(iso) / 1000);
+  localStorage.data = {};
+  requests = [];
+  logs = [];
+}
+
+// Fetches a reading; the fake server answers at once, so this is synchronous.
+function fetchReading() {
+  let result;
+  const log = console.log;
+  console.log = (message) => logs.push(String(message));
+  try {
+    weather.fetch('', (reading) => { result = reading; }, (error) => { result = { error }; });
+  } finally {
+    console.log = log;
+  }
+  assert.ok(result, 'no reading');
+  assert.equal(result.error, undefined);
+  return result;
+}
+
+function cacheEntry() {
+  return JSON.parse(localStorage.data['ptw1-forecast-v2']);
+}
+
+const isNowcast = (url) => url.includes('/nowcast/');
+
+// --- Made-up MET Norway responses --------------------------------------------
+
+const iso = (t) => new Date(t * 1000).toISOString().replace('.000Z', 'Z');
+
+// Locationforecast with hourly steps for 60 hours, then 6-hourly. `symbol(h)`
+// and `chance(h)` (optional) describe hour `h` from the current hour.
+function forecast({ symbol, chance, temp = 2 }) {
+  const hour = now - (now % HOUR);
+  const period = (h) => ({
+    summary: { symbol_code: symbol(h) },
+    details: chance ? { probability_of_precipitation: chance(h) } : {}
+  });
+  const timeseries = [];
+  for (let h = -1; h < 60; h++) {
+    timeseries.push({
+      time: iso(hour + h * HOUR),
+      data: { instant: { details: { air_temperature: temp } }, next_1_hours: period(h), next_6_hours: period(h) }
+    });
+  }
+  for (let h = 60; h < 240; h += 6) {
+    timeseries.push({
+      time: iso(hour + h * HOUR),
+      data: { instant: { details: { air_temperature: temp } }, next_6_hours: period(h) }
+    });
+  }
+  return { properties: { timeseries } };
+}
+
+// Nowcast with 5-minute steps from now; `rate(k)` is step k's mm/h.
+function nowcast({ rate = () => 0, symbol = 'cloudy', temp = 2, coverage = 'ok' }) {
+  const first = now - (now % (5 * MINUTE));
+  const timeseries = [];
+  for (let k = 0; k < 23; k++) {
+    const data = { instant: { details: { precipitation_rate: rate(k) } } };
+    if (k === 0) {
+      data.instant.details.air_temperature = temp;
+      data.next_1_hours = { summary: { symbol_code: symbol } };
+    }
+    timeseries.push({ time: iso(first + k * 5 * MINUTE), data });
+  }
+  return { properties: { meta: { radar_coverage: coverage }, timeseries } };
+}
+
+// Answers with the made-up forecast and nowcast.
+function serve(forecastOptions, nowcastOptions = {}) {
+  server = (url) => ({
+    status: 200,
+    body: isNowcast(url) ? nowcast(nowcastOptions) : forecast(forecastOptions)
+  });
+}
+
+// A reading at noon-ish, from the made-up responses.
+function readingFor(forecastOptions, nowcastOptions) {
+  reset('2026-12-11T12:07:00Z');
+  serve(forecastOptions, nowcastOptions);
+  return fetchReading();
+}
+
+const minutesAhead = (reading) => (reading.WEATHER_NEXT_TIME - now) / MINUTE;
+
+// --- Recorded responses ------------------------------------------------------
+
+const fixture = (name) => JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', name)));
+
+test('recorded Göteborg: requests, temperature and condition', () => {
+  reset('2026-12-11T09:05:30Z');
+  server = (url) => isNowcast(url)
+    ? { status: 200, body: fixture('goteborg-nowcast-0905Z.json') }
+    : { status: 200, body: fixture('goteborg-compact-0905Z.json') };
+  const reading = fetchReading();
+  assert.equal(requests.length, 2);
+  assert.ok(requests[0].url.endsWith('/locationforecast/2.0/complete?lat=57.71&lon=11.97'), requests[0].url);
+  assert.ok(requests[1].url.endsWith('/nowcast/2.0/complete?lat=57.71&lon=11.97'), requests[1].url);
+  for (const request of requests) {
+    assert.equal(request.headers['User-Agent'], USER_AGENT);
+  }
+  assert.equal(reading.WEATHER_TEMP, -32);           // the nowcast's temperature
+  assert.equal(reading.WEATHER_CONDITION, C.PARTLY_DAY);
+});
+
+test('recorded Stockholm, dry: nothing ahead at a 50% chance', () => {
+  reset('2026-12-11T13:41:28Z');
+  server = (url) => ({
+    status: 200,
+    body: fixture(isNowcast(url) ? 'stockholm-nowcast-1341Z.json' : 'stockholm-complete-1341Z.json')
+  });
+  const reading = fetchReading();
+  assert.equal(reading.WEATHER_CONDITION, C.CLOUDY);
+  assert.equal(reading.WEATHER_NEXT_CONDITION, C.UNKNOWN);
+});
+
+test('recorded Helsinki: light snow on radar in about half an hour', () => {
+  reset('2026-12-11T13:41:28Z');
+  server = (url) => ({
+    status: 200,
+    body: fixture(isNowcast(url) ? 'helsinki-nowcast-1342Z.json' : 'helsinki-complete-1342Z.json')
+  });
+  const reading = fetchReading();
+  assert.equal(reading.WEATHER_CONDITION, C.CLOUDY);
+  assert.equal(reading.WEATHER_NEXT_CONDITION, C.SNOW);
+  assert.equal(Math.round(minutesAhead(reading)), 29);
+});
+
+// --- Radar --------------------------------------------------------------------
+
+test('model snow the radar does not see is not shown', () => {
+  const reading = readingFor({ symbol: (h) => (h < 1 ? 'lightsnow' : 'cloudy') });
+  assert.equal(reading.WEATHER_CONDITION, C.CLOUDY);
+  assert.equal(reading.WEATHER_NEXT_CONDITION, C.UNKNOWN);
+});
+
+test('model snow lasting past the radar starts when the radar ends', () => {
+  const reading = readingFor({ symbol: (h) => (h < 4 ? 'snow' : 'cloudy') });
+  assert.equal(reading.WEATHER_CONDITION, C.CLOUDY);
+  assert.equal(reading.WEATHER_NEXT_CONDITION, C.SNOW);
+  assert.ok(minutesAhead(reading) > 110);
+});
+
+test('radar rain now', () => {
+  const reading = readingFor({ symbol: () => 'cloudy' }, { rate: () => 0.4, temp: 3 });
+  assert.equal(reading.WEATHER_CONDITION, C.RAIN);
+  assert.ok(reading.WEATHER_NEXT_TIME <= now);
+});
+
+test('radar precipitation at or below 0 °C is snow', () => {
+  const reading = readingFor({ symbol: () => 'cloudy' }, { rate: () => 0.4, temp: -2 });
+  assert.equal(reading.WEATHER_CONDITION, C.SNOW);
+});
+
+test('radar rain arriving in about 25 minutes', () => {
+  const reading = readingFor({ symbol: () => 'partlycloudy_day' }, { rate: (k) => (k >= 5 ? 1.2 : 0), temp: 4 });
+  assert.equal(reading.WEATHER_NEXT_CONDITION, C.RAIN);
+  assert.ok(Math.abs(minutesAhead(reading) - 23) <= 5);
+});
+
+test("the nowcast's symbol decides rain or snow before the model's", () => {
+  const reading = readingFor({ symbol: () => 'snow' }, { rate: () => 0.3, symbol: 'lightrain', temp: 3 });
+  assert.equal(reading.WEATHER_CONDITION, C.RAIN);
+});
+
+test('radar traces are left out', () => {
+  const blips = readingFor({ symbol: () => 'cloudy' }, { rate: (k) => (k % 4 === 1 ? 0.1 : 0) });
+  assert.equal(blips.WEATHER_NEXT_CONDITION, C.UNKNOWN);
+  const single = readingFor({ symbol: () => 'cloudy' }, { rate: (k) => (k === 6 ? 0.3 : 0) });
+  assert.equal(single.WEATHER_NEXT_CONDITION, C.UNKNOWN);
+  const drizzle = readingFor({ symbol: () => 'cloudy' }, { rate: () => 0.1, temp: 3 });
+  assert.equal(drizzle.WEATHER_CONDITION, C.CLOUDY);
+  assert.equal(drizzle.WEATHER_NEXT_CONDITION, C.UNKNOWN);
+});
+
+test('a short heavy shower and steady light rain count', () => {
+  const shower = readingFor({ symbol: () => 'cloudy' }, { rate: (k) => (k === 8 || k === 9 ? 2.0 : 0), temp: 4 });
+  assert.equal(shower.WEATHER_NEXT_CONDITION, C.RAIN);
+  assert.ok(Math.abs(minutesAhead(shower) - 38) <= 5);
+  const steady = readingFor({ symbol: () => 'cloudy' }, { rate: (k) => (k >= 12 ? 0.2 : 0), temp: 4 });
+  assert.equal(steady.WEATHER_NEXT_CONDITION, C.RAIN);
+});
+
+test('without radar coverage the forecast decides', () => {
+  const reading = readingFor({ symbol: (h) => (h < 2 ? 'lightrain' : 'cloudy') }, { coverage: 'temporarily unavailable' });
+  assert.equal(reading.WEATHER_CONDITION, C.RAIN);
+  assert.ok(reading.WEATHER_NEXT_TIME <= now);
+});
+
+// --- Forecast symbols and chances ---------------------------------------------
+
+test('sleet counts as rain', () => {
+  const reading = readingFor({ symbol: (h) => (h === 5 ? 'sleet' : 'cloudy') });
+  assert.equal(reading.WEATHER_NEXT_CONDITION, C.RAIN);
+});
+
+test('thunder three days ahead, in the 6-hourly part', () => {
+  const reading = readingFor({ symbol: (h) => (h === 72 ? 'rainandthunder' : 'clearsky_day') }, { symbol: 'clearsky_day' });
+  assert.equal(reading.WEATHER_CONDITION, C.CLEAR_DAY);
+  assert.equal(reading.WEATHER_NEXT_CONDITION, C.THUNDER);
+});
+
+test('polar twilight counts as night', () => {
+  const reading = readingFor({ symbol: () => 'partlycloudy_night' }, { symbol: 'partlycloudy_polartwilight' });
+  assert.equal(reading.WEATHER_CONDITION, C.PARTLY_NIGHT);
+});
+
+test('rain under a 50% chance is left out', () => {
+  const unlikely = readingFor({
+    symbol: (h) => (h >= 4 && h < 8 ? 'lightrain' : 'cloudy'),
+    chance: (h) => (h >= 4 && h < 8 ? 30 : 5)
+  });
+  assert.equal(unlikely.WEATHER_NEXT_CONDITION, C.UNKNOWN);
+  const likely = readingFor({
+    symbol: (h) => (h >= 4 && h < 8 ? 'lightrain' : 'cloudy'),
+    chance: (h) => (h === 6 ? 60 : h >= 4 && h < 8 ? 30 : 5)
+  });
+  assert.equal(likely.WEATHER_NEXT_CONDITION, C.RAIN);
+  assert.equal(likely.WEATHER_NEXT_TIME, now - (now % HOUR) + 6 * HOUR);
+});
+
+test('6-hourly snow at a 70% chance counts', () => {
+  const reading = readingFor({ symbol: (h) => (h === 90 ? 'snow' : 'cloudy'), chance: (h) => (h === 90 ? 70 : 0) });
+  assert.equal(reading.WEATHER_NEXT_CONDITION, C.SNOW);
+});
+
+test('without radar, rain now at a 30% chance shows as cloudy', () => {
+  const reading = readingFor(
+    { symbol: (h) => (h < 2 ? 'lightrain' : 'cloudy'), chance: () => 30 },
+    { coverage: 'no coverage' }
+  );
+  assert.equal(reading.WEATHER_CONDITION, C.CLOUDY);
+  assert.equal(reading.WEATHER_NEXT_CONDITION, C.UNKNOWN);
+});
+
+// --- MET Norway's terms: caching, conditional requests, status codes ----------
+
+test('outside the Nordics: no nowcast, and the forecast is kept for 3 hours', () => {
+  reset('2026-12-11T12:07:00Z');
+  server = (url) => isNowcast(url)
+    ? { status: 422, body: 'Nowcast is only available for the Nordic area' }
+    : { status: 200, body: forecast({ symbol: (h) => (h === 3 ? 'rain' : 'fair_day') }) };
+  const first = fetchReading();
+  assert.equal(first.WEATHER_CONDITION, C.PARTLY_DAY);
+  assert.equal(first.WEATHER_NEXT_CONDITION, C.RAIN);
+  assert.equal(cacheEntry().nordic, false);
+
+  requests = [];
+  now += HOUR;
+  const later = fetchReading();
+  assert.equal(requests.length, 0);
+  assert.equal(later.WEATHER_NEXT_TIME, first.WEATHER_NEXT_TIME);
+
+  requests = [];
+  now += 2 * HOUR + MINUTE;
+  fetchReading();
+  assert.deepEqual(requests.map((r) => isNowcast(r.url)), [false]);
+});
+
+test('in the Nordics: the forecast is kept for 30 minutes, the nowcast never', () => {
+  reset('2026-12-11T12:07:00Z');
+  serve({ symbol: () => 'cloudy' });
+  fetchReading();
+  requests = [];
+  now += 10 * MINUTE;
+  fetchReading();
+  assert.deepEqual(requests.map((r) => isNowcast(r.url)), [true]);
+  requests = [];
+  now += 25 * MINUTE;
+  fetchReading();
+  assert.deepEqual(requests.map((r) => isNowcast(r.url)), [false, true]);
+});
+
+test('a throttled nowcast (429) does not mark the place as outside the Nordics', () => {
+  reset('2026-12-11T12:07:00Z');
+  server = (url) => isNowcast(url)
+    ? { status: 429, body: 'slow down' }
+    : { status: 200, body: forecast({ symbol: () => 'cloudy' }) };
+  fetchReading();
+  assert.equal(cacheEntry().nordic, null);
+});
+
+test('an unchanged forecast is asked for with If-Modified-Since and kept on 304', () => {
+  reset('2026-12-11T12:07:00Z');
+  const lastModified = 'Fri, 11 Dec 2026 11:58:00 GMT';
+  const body = forecast({ symbol: (h) => (h === 4 ? 'rain' : 'cloudy'), temp: 5 });
+  let forecasts = 0;
+  server = (url, headers) => {
+    if (isNowcast(url)) {
+      return { status: 200, body: nowcast({ temp: 5 }) };
+    }
+    forecasts++;
+    if (headers['If-Modified-Since'] === lastModified) {
+      return { status: 304, body: '', headers: { expires: 'Fri, 11 Dec 2026 13:05:00 GMT', 'last-modified': lastModified } };
+    }
+    assert.equal(headers['If-Modified-Since'], undefined);
+    return { status: 200, body, headers: { expires: 'Fri, 11 Dec 2026 12:30:00 GMT', 'last-modified': lastModified } };
+  };
+  const first = fetchReading();
+  now += 31 * MINUTE;
+  const second = fetchReading();
+  assert.equal(forecasts, 2);
+  assert.equal(second.WEATHER_NEXT_CONDITION, C.RAIN);
+  assert.equal(second.WEATHER_NEXT_TIME, first.WEATHER_NEXT_TIME);
+  assert.equal(cacheEntry().fetched, now);
+  assert.equal(cacheEntry().expires, Date.parse('2026-12-11T13:05:00Z') / 1000);
+  assert.equal(cacheEntry().lastModified, lastModified);
+
+  // Nothing is asked again before the new Expires time.
+  forecasts = 0;
+  now += 10 * MINUTE;
+  fetchReading();
+  assert.equal(forecasts, 0);
+});
+
+test('a 304 without Last-Modified keeps the earlier one', () => {
+  reset('2026-12-11T12:07:00Z');
+  let forecasts = 0;
+  server = (url) => {
+    if (isNowcast(url)) {
+      return { status: 200, body: nowcast({}) };
+    }
+    return forecasts++ === 0
+      ? { status: 200, body: forecast({ symbol: () => 'cloudy' }), headers: { 'last-modified': 'X' } }
+      : { status: 304, body: '' };
+  };
+  fetchReading();
+  now += 31 * MINUTE;
+  fetchReading();
+  assert.equal(cacheEntry().lastModified, 'X');
+});
+
+test('a deprecated product version (203) still works and is logged', () => {
+  reset('2026-12-11T12:07:00Z');
+  server = (url) => ({
+    status: 203,
+    body: isNowcast(url) ? nowcast({}) : forecast({ symbol: () => 'fog' })
+  });
+  const reading = fetchReading();
+  assert.equal(reading.WEATHER_CONDITION, C.CLOUDY);
+  assert.ok(logs.some((m) => m.includes('locationforecast/2.0/complete is deprecated')), logs.join(' | '));
+  assert.ok(logs.some((m) => m.includes('nowcast/2.0/complete is deprecated')), logs.join(' | '));
+});

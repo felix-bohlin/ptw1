@@ -136,6 +136,18 @@ pebble install --emulator emery
 pebble emu-app-config --emulator emery
 ```
 
+## Tests
+
+The phone-side weather logic has tests, run with Node 18 or later (nothing to install):
+
+```bash
+node --test test/*.test.js
+```
+
+They feed `src/pkjs/weather.js` recorded MET Norway responses (`test/fixtures/`, from 11 December
+2026) and made-up ones: radar rain and traces, chances of precipitation, places outside the
+Nordics, caching, `If-Modified-Since` and the `203` and `429` replies.
+
 ## Not yet included
 
 - **Background following the watch's dark mode** and an **unread notifications** slot. PebbleOS has
@@ -157,3 +169,4 @@ commands to publish.
 - `src/c/icons.c`, `src/c/icons.h`: the steps, heart and disconnected icons, and shape helpers.
 - `src/pkjs/index.js`: opens the settings page, sends settings and weather readings to the watch.
 - `src/pkjs/weather.js`: location, city lookup and the MET Norway requests.
+- `test/weather.test.js`: tests for `weather.js`; `test/fixtures/`: recorded MET Norway responses.
