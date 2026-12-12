@@ -22,10 +22,14 @@ Pick what goes at 3, 6 and 9 o'clock:
 - Date, in your watch's language
 - Battery level
 - Weather: condition icon and temperature, the same as in the watch's Weather app
-- Next bad weather: when the next rain or snow starts ("25m", "5h", or the weekday), up to a week
-  ahead
+- Today's high and low, alone or with the temperature
+- Next bad weather: when the next rain or snow starts ("25m", "5h", or the weekday), as the
+  Weather app shows it: on its hourly dial for the next 11 hours, then in its forecast for the
+  coming days, up to a week ahead
 - Temperature with the next bad weather, stacked or on one line
 - Steps and heart rate from Pebble Health
+- Readings from the Pebble app's complications: your phone's battery, your next calendar event,
+  or anything an installed plugin offers
 
 Small corner icons show Quiet Time, low battery and, if you want, a lost phone connection, with an
 optional buzz when it drops.
@@ -34,8 +38,8 @@ Make it yours: Classic, Minimal or Bold look, optional minute ticks, 12 accent c
 light background, °C or °F, with optional pause hours for the weather. The face shrinks to fit
 above Timeline Quick View.
 
-The weather comes from the Pebble app (it needs plugins, a preview in the Pebble app's settings).
-You can choose MET Norway's instead, for your phone's location or a city you choose, with weather
+The weather comes from the Pebble app, so it is the same as the watch's Weather app shows (it
+needs plugins, a preview in the Pebble app's settings). You can choose MET Norway's instead, for your phone's location or a city you choose, with weather
 radar for the next two hours in the Nordic countries. MET Norway's weather data is from the
 Norwegian Meteorological Institute, CC BY 4.0.
 
@@ -51,8 +55,12 @@ First release.
   when no complication shows weather, or when you set a city and it is found. MET Norway keeps
   your phone's IP address and the coordinates in its access logs, stored in Oslo, Norway;
   see its privacy policy: https://www.met.no/en/About-us/privacy
-- **Internet**: only api.met.no (weather) and geocoding-api.open-meteo.com (looking up the city you
-  type).
+- **Internet**: only if you choose MET Norway's weather: api.met.no (weather) and
+  geocoding-api.open-meteo.com (looking up the city you type). The Pebble app's weather and
+  readings need no internet from PTW1.
+- **Pebble app readings**: what a "From the Pebble app" slot shows, such as your next calendar
+  event, goes from the Pebble app to the watch and nowhere else. The Pebble app may ask before
+  PTW1 reads it.
 - **Health**: steps and heart rate, read on the watch and never sent anywhere. Only used if you
   pick the Steps or Heart rate complication.
 
