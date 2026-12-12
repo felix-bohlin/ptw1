@@ -38,10 +38,10 @@ Make it yours: Classic, Minimal or Bold look, optional minute ticks, 12 accent c
 light background, °C or °F, with optional pause hours for the weather. The face shrinks to fit
 above Timeline Quick View.
 
-The weather comes from the Pebble app, so it is the same as the watch's Weather app shows (it
-needs plugins, a preview in the Pebble app's settings). You can choose MET Norway's instead, for your phone's location or a city you choose, with weather
-radar for the next two hours in the Nordic countries. MET Norway's weather data is from the
-Norwegian Meteorological Institute, CC BY 4.0.
+The weather comes from the Pebble app, so it matches the watch's Weather app (it needs plugins, a
+preview in the Pebble app's settings). You can choose MET Norway's instead, for your phone's
+location or a city you choose, with weather radar for the next two hours in the Nordic countries.
+MET Norway's weather data is from the Norwegian Meteorological Institute, CC BY 4.0.
 
 ## Release notes (1.0.0)
 
