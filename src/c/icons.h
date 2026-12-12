@@ -4,6 +4,7 @@
 
 // Small icons drawn from circles, lines and polygons so they scale with the
 // face. Each one's ink is centered on `center`; `half` is half its nominal size.
+// Also the geometry they share with the face.
 
 // `percent` of `half`.
 static inline int16_t icon_part(int16_t half, int percent) {
@@ -17,11 +18,13 @@ static inline int16_t icon_part(int16_t half, int percent) {
 void icon_fill_shape(GContext *ctx, GPoint c, int16_t half, const GPoint *shape, int count,
                      GColor color);
 
-// The point `dist` pixels from `from` in direction `angle` (0 = up, clockwise).
-GPoint icon_toward(GPoint from, int32_t angle, int32_t dist);
+// The point `dist` pixels from `from` in direction `angle` (0 = up, clockwise);
+// a negative `dist` goes the opposite way.
+GPoint point_toward(GPoint from, int32_t angle, int32_t dist);
 
 // Icons drawn in `color` on a background of `bg`; the background color cuts
-// shapes out of an icon.
+// shapes out of an icon. Each of the icons below is an IconDrawer.
+typedef void (*IconDrawer)(GContext *ctx, GPoint center, int16_t half, GColor color, GColor bg);
 
 // Two shoe prints, for steps.
 void icon_draw_steps(GContext *ctx, GPoint center, int16_t half, GColor color, GColor bg);

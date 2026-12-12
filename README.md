@@ -83,7 +83,8 @@ the icons move in to clear them.
 - **Next rain or snow** shows when the next rain, snow or thunder starts, with its icon: minutes
   ahead to the nearest five (`25m`) within the hour, then hours (`5h`), or the weekday (`FRI`, in
   the watch's language) when it is a day or more away. Only the icon while it is happening, and
-  nothing when none is forecast within a week. Fog and clouds don't count; sleet counts as rain.
+  nothing when none is forecast by the end of the sixth day after today, so the weekday shown is
+  never today's. Fog and clouds don't count; sleet counts as rain.
   Which forecasts count depends on where the weather comes from; see [Weather](#weather).
 - **Temp + next rain/snow (stacked)** and **(in a row)** show the temperature and the forecast
   stacked or on one line.
@@ -126,8 +127,8 @@ The phone gets the weather and sends it to the watch. **Weather from** picks whe
 - **Next rain or snow** follows the Weather app, which shows the current condition, an hourly
   dial with this hour and the next 11, and a forecast for each day from tomorrow on. It is rain
   or snow now if the current condition is rain or snow; otherwise the first rainy or snowy hour
-  in the next 11 hours, as on the dial; otherwise the first day from tomorrow, up to a week
-  ahead, forecast rain or snow. Past the dial the day's forecast decides: a snowy hour on a day
+  in the next 11 hours, as on the dial; otherwise the first day from tomorrow, up to the sixth
+  day after today, forecast rain or snow. Past the dial the day's forecast decides: a snowy hour on a day
   forecast partly cloudy doesn't count. The hourly forecast (today and tomorrow) then only says
   when the rain or snow starts that day, from its first rainy or snowy hour; without one, noon.
   The Pebble app's conditions have no thunder or fog.
@@ -135,6 +136,9 @@ The phone gets the weather and sends it to the watch. **Weather from** picks whe
   coming days' forecasts and the next rain or snow the watch got from them.
 - The phone passes the weather on whenever the Pebble app's changes, as well as when the watch
   asks.
+- The Pebble app doesn't say when it fetched its weather, so PTW1 shows it however old it is, as
+  the Weather app does. The 3-hour limit (see [Either way](#either-way)) counts from when the
+  phone last passed it on.
 - It needs the Pebble app's **plugins**, a preview that is off until you turn it on in the
   Pebble app's settings. Until then, or if the Pebble app has no weather locations, doesn't let
   PTW1 read them or doesn't answer within 20 seconds, the weather slots stay empty, so the watch
@@ -148,7 +152,7 @@ The phone gets the weather and sends it to the watch. **Weather from** picks whe
   key.
   - [Locationforecast](https://api.met.no/weatherapi/locationforecast/2.0/documentation)
     (`complete`): hourly for about two days, then every 6 hours. It gives the temperature, the
-    condition and the next rain, snow or thunder up to a week ahead. In the Nordic region it also
+    condition and the next rain, snow or thunder up to six days ahead. In the Nordic region it also
     gives the chance of precipitation, and an hour or 6-hour period counts only at a 50% chance
     or more.
   - [Nowcast](https://api.met.no/weatherapi/nowcast/2.0/documentation): weather radar in 5-minute
@@ -177,7 +181,9 @@ The phone gets the weather and sends it to the watch. **Weather from** picks whe
   are hidden until the first reading of the new day.
 - Location: the phone's location, unless a city is set in settings. The city is looked up in the
   phone's language first (so `Göteborg` works on a Swedish phone), then in English. The settings
-  page shows which place was found, or that none was.
+  page shows which place was found, or that none was; then the phone's location is used. If the
+  lookup itself fails, for example with no network, there is no new reading that time rather
+  than one for the phone's location, and the city is looked up again next time.
 - City lookup uses [Open-Meteo's geocoding](https://open-meteo.com/en/docs/geocoding-api).
 
 ### Either way
@@ -187,7 +193,8 @@ The phone gets the weather and sends it to the watch. **Weather from** picks whe
   settings. It counts down to the next bad
   weather on its own between readings.
 - If the last reading is more than 3 hours old (or there is none yet), the weather slots are left
-  empty.
+  empty. That includes the pause hours: with a pause longer than 3 hours they go empty until it
+  ends.
 - The app declares the `Location` permission and Internet access to `api.met.no` and
   `geocoding-api.open-meteo.com` in `usesPermissions`; the Pebble phone app refuses anything
   else. The Pebble app's weather also needs `Location`. The app declares `Health` too, for the
@@ -200,7 +207,7 @@ The phone gets the weather and sends it to the watch. **Weather from** picks whe
 | `emery` | Pebble Time 2 | Supported |
 | `gabbro` | Pebble Round 2 | Supported |
 | `flint` | Pebble 2 Duo | Builds and runs (black and white) |
-| `basalt`, `chalk`, `diorite` | Original Pebble Time models, Pebble 2 | Build only; no second hand (their SDK has no backlight events) |
+| `basalt`, `chalk`, `diorite` | Original Pebble Time models, Pebble 2 | Build only; the second hand shows only with **second hand on flick** (their SDK has no backlight events) |
 
 ## Build
 
@@ -233,6 +240,8 @@ They feed `src/pkjs/weather.js` recorded MET Norway responses (`test/fixtures/`,
 Nordics, caching, `If-Modified-Since` and the `203` and `429` replies. `src/pkjs/complications.js`
 and `src/pkjs/app_weather.js` are tested against a fake of the Pebble app's plugin API, and so is
 how `src/pkjs/index.js` sends the watch the Pebble app's weather, or word that there is none.
+`test/sync.test.js` checks that the numbers the watch and the phone send each other (slot kinds,
+which of them show weather, weather conditions) mean the same in `src/c` and `src/pkjs`.
 
 The emulator's phone side has the plugin API too, with sample readings (Palo Alto's weather, a
 phone at 87 %, a "Design review" event). To try other readings, point `PYPKJS_PLUGIN_FIXTURES` at a
@@ -254,16 +263,20 @@ commands to publish.
 - `src/c/main.c`: drawing, time, battery, backlight, connection and health handling.
 - `src/c/settings.c`, `src/c/settings.h`: settings struct, defaults, validation and storage.
 - `src/pkjs/config.js`: the settings page (a self-contained `data:` URL).
-- `src/c/weather.c`, `src/c/weather.h`: the stored reading, when to update, and the weather
-  icons.
-- `src/c/icons.c`, `src/c/icons.h`: the steps, heart and disconnected icons, and shape helpers.
+- `src/c/weather.c`, `src/c/weather.h`: the stored reading, receiving it from the phone, when to
+  ask for a new one, and the weather icons.
+- `src/c/icons.c`, `src/c/icons.h`: the steps, heart and disconnected icons, and the shape and
+  direction helpers the face uses too.
 - `src/c/app_complications.c`, `src/c/app_complications.h`: the readings from the Pebble app,
   kept across restarts, and drawing their icons.
 - `src/pkjs/index.js`: opens the settings page, sends settings and weather readings to the watch.
 - `src/pkjs/weather.js`: location, city lookup and the MET Norway requests.
+- `src/pkjs/common.js`: what the phone-side files share: the weather conditions, how far ahead
+  to look for rain or snow, local days and stored JSON.
 - `src/pkjs/app_weather.js`: reads the Pebble app's weather through its plugin API.
 - `src/pkjs/complications.js`: reads the Pebble app's Complications list through its plugin API
   and sends the readings to the watch.
 - `test/weather.test.js`: tests for `weather.js`; `test/fixtures/`: recorded MET Norway responses.
 - `test/complications.test.js`: tests for `complications.js`.
 - `test/app_weather.test.js`: tests for `app_weather.js` and for choosing the weather source.
+- `test/sync.test.js`: checks the C enums against their copies in `src/pkjs`.

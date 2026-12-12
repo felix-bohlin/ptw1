@@ -189,7 +189,7 @@ test('past the dial, a rainy or snowy day\'s first such hour says when it starts
   const noHour = appWeather.reading(place({ hours: hoursWith({}), days }), at(11, 10, 20));
   assert.equal(noHour.WEATHER_NEXT_TIME, at(12, 12));
 });
-test('after the hours, the next rain or snow day at noon, up to a week ahead', () => {
+test('after the hours, the next rain or snow day at noon, up to six days ahead', () => {
   const days = ['cloudy', 'cloudy', 'sun', 'heavy_snow', 'cloudy', 'cloudy', 'cloudy'];
   const r = appWeather.reading(place({ hours: hoursWith({}), days }), at(11, 10));
   assert.equal(r.WEATHER_NEXT_CONDITION, C.SNOW);
@@ -203,6 +203,17 @@ test('after the hours, the next rain or snow day at noon, up to a week ahead', (
   const far = ['cloudy', 'cloudy', 'cloudy', 'cloudy', 'cloudy', 'cloudy', 'cloudy', 'light_rain'];
   assert.equal(appWeather.reading(place({ hours: hoursWith({}), days: far }), at(11, 10))
     .WEATHER_NEXT_CONDITION, C.UNKNOWN);
+});
+
+test("days are looked at to the end of the sixth after today, never on today's weekday", () => {
+  const rainOn = (d) => Array.from({ length: 8 }, (_, i) => (i === d ? 'light_rain' : 'cloudy'));
+  // Friday 13:00: next Thursday counts.
+  const thursday = appWeather.reading(place({ hours: hoursWith({}), days: rainOn(6) }), at(11, 13));
+  assert.equal(thursday.WEATHER_NEXT_CONDITION, C.RAIN);
+  assert.equal(thursday.WEATHER_NEXT_TIME, at(17, 12));
+  // Next Friday's noon is less than a week away, but would show as FRI on a Friday.
+  const friday = appWeather.reading(place({ hours: hoursWith({}), days: rainOn(7) }), at(11, 13));
+  assert.equal(friday.WEATHER_NEXT_CONDITION, C.UNKNOWN);
 });
 
 test('without hours, the days from tomorrow on', () => {
@@ -346,9 +357,8 @@ function phone({ settings = {}, withApi = true } = {}) {
     getActiveWatchInfo: () => ({ platform: 'emery' })
   });
   const weatherPath = require.resolve(path.join(SRC, 'weather.js'));
-  const realWeather = load('weather.js');
+  load('weather.js');   // into the cache, where a fake replaces it
   require.cache[weatherPath].exports = {
-    CONDITION: realWeather.CONDITION,
     resolvedCity: () => null,
     fetch: (city, onReading) => {
       metFetches.push(city);

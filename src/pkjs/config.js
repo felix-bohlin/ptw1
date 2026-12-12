@@ -28,26 +28,55 @@ var ACCENTS = [
   { value: 0xEA, label: 'Light Gray' }
 ];
 
-// Values match SlotKind in src/c/settings.h.
-// In the order the menu shows them, in groups; the values are what the watch
-// stores (SlotKind in settings.h), so they never change.
+// What a complication slot shows: SlotKind in src/c/settings.h. The watch
+// stores these numbers, so they never change (test/sync.test.js checks them).
+var SLOT = {
+  EMPTY: 0,
+  DATE: 1,
+  BATTERY: 2,
+  WEATHER: 3,
+  TEMPERATURE: 4,
+  FORECAST: 5,
+  TEMP_FORECAST: 6,
+  TEMP_FORECAST_LINE: 7,
+  STEPS: 8,
+  HEART_RATE: 9,
+  HIGH_LOW: 10,
+  WEATHER_HIGH_LOW: 11,
+  TEMP_HIGH_LOW: 12,
+  TEMP_HIGH_LOW_LINE: 13,
+  APP: 14
+};
+
+var WEATHER_GROUP = 'Weather';
+
+// The slot menu, in the order it shows them, in groups.
 var SLOT_KINDS = [
-  { value: 0, label: 'Empty' },
-  { value: 1, label: 'Date', group: 'Date and watch' },
-  { value: 2, label: 'Watch battery', group: 'Date and watch' },
-  { value: 3, label: 'Weather', group: 'Weather' },
-  { value: 11, label: 'Weather + high/low', group: 'Weather' },
-  { value: 4, label: 'Temperature', group: 'Weather' },
-  { value: 10, label: 'High/low today', group: 'Weather' },
-  { value: 12, label: 'Temp + high/low (stacked)', group: 'Weather' },
-  { value: 13, label: 'Temp + high/low (in a row)', group: 'Weather' },
-  { value: 5, label: 'Next rain or snow', group: 'Weather' },
-  { value: 6, label: 'Temp + next rain/snow (stacked)', group: 'Weather' },
-  { value: 7, label: 'Temp + next rain/snow (in a row)', group: 'Weather' },
-  { value: 8, label: 'Steps', group: 'Health' },
-  { value: 9, label: 'Heart rate', group: 'Health' },
-  { value: 14, label: 'Pebble app complication', group: 'Pebble app' }
+  { value: SLOT.EMPTY, label: 'Empty' },
+  { value: SLOT.DATE, label: 'Date', group: 'Date and watch' },
+  { value: SLOT.BATTERY, label: 'Watch battery', group: 'Date and watch' },
+  { value: SLOT.WEATHER, label: 'Weather', group: WEATHER_GROUP },
+  { value: SLOT.WEATHER_HIGH_LOW, label: 'Weather + high/low', group: WEATHER_GROUP },
+  { value: SLOT.TEMPERATURE, label: 'Temperature', group: WEATHER_GROUP },
+  { value: SLOT.HIGH_LOW, label: 'High/low today', group: WEATHER_GROUP },
+  { value: SLOT.TEMP_HIGH_LOW, label: 'Temp + high/low (stacked)', group: WEATHER_GROUP },
+  { value: SLOT.TEMP_HIGH_LOW_LINE, label: 'Temp + high/low (in a row)', group: WEATHER_GROUP },
+  { value: SLOT.FORECAST, label: 'Next rain or snow', group: WEATHER_GROUP },
+  { value: SLOT.TEMP_FORECAST, label: 'Temp + next rain/snow (stacked)', group: WEATHER_GROUP },
+  { value: SLOT.TEMP_FORECAST_LINE, label: 'Temp + next rain/snow (in a row)', group: WEATHER_GROUP },
+  { value: SLOT.STEPS, label: 'Steps', group: 'Health' },
+  { value: SLOT.HEART_RATE, label: 'Heart rate', group: 'Health' },
+  { value: SLOT.APP, label: 'Pebble app complication', group: 'Pebble app' }
 ];
+
+// True for the slot kinds that show weather: those in the menu's Weather group.
+// The watch has its own list (settings_slot_is_weather() in src/c/settings.c);
+// test/sync.test.js checks that the two agree.
+function isWeatherSlot(kind) {
+  return SLOT_KINDS.some(function (o) {
+    return o.value === kind && o.group === WEATHER_GROUP;
+  });
+}
 
 var UNITS = [
   { value: 0, label: '\u00B0C' },
@@ -152,25 +181,26 @@ var CSS =
   'button{display:block;width:100%;margin:28px 0 8px;padding:14px;font-size:17px;font-weight:600;' +
   'color:#000;background:#5af;border:0;border-radius:12px}';
 
-var SCRIPT =
-  'function val(n){var e=document.querySelector("[name="+n+"]:checked")||document.querySelector("select[name="+n+"]");' +
-  'return e?parseInt(e.value,10):undefined}' +
-  'function showPause(){document.getElementById("pausehours").style.display=val("PAUSE")?"":"none"}' +
-  'document.querySelector("select[name=PAUSE]").addEventListener("change",showPause);showPause();' +
-  'function showSource(){var s=val("WEATHER_SOURCE");' +
-  'document.getElementById("source0").style.display=s===0?"":"none";' +
-  'document.getElementById("source1").style.display=s===1?"":"none"}' +
-  'document.querySelector("select[name=WEATHER_SOURCE]").addEventListener("change",showSource);showSource();' +
-  'document.getElementById("save").addEventListener("click",function(){' +
-  'var keys=["STYLE","THEME","ACCENT","MINUTE_TICKS","SLOT3","SLOT6","SLOT9","QUIET_ICON","BATT_CORNER",' +
-  '"BATT_THRESHOLD","BT_ICON","BT_VIBRATE","FLICK_DETAILS","UNITS","WEATHER_PAUSE_START","WEATHER_PAUSE_END",' +
-  '"WEATHER_SOURCE"],out={};' +
-  'keys.forEach(function(k){var v=val(k);if(v!==undefined&&!isNaN(v))out[k]=v});' +
-  'if(!val("PAUSE")){out.WEATHER_PAUSE_START=0;out.WEATHER_PAUSE_END=0}' +
-  'out.CITY=document.querySelector("input[name=CITY]").value.trim();' +
-  'var m=/[?&]return_to=([^&]*)/.exec(location.search);' +
-  'var base=m?decodeURIComponent(m[1]):"pebblejs://close#";' +
-  'document.location=base+encodeURIComponent(JSON.stringify(out))});';
+// The page's own script. Saving sends every setting in `keys` that has a
+// control, and the city.
+function script(keys) {
+  return 'function val(n){var e=document.querySelector("[name="+n+"]:checked")||document.querySelector("select[name="+n+"]");' +
+    'return e?parseInt(e.value,10):undefined}' +
+    'function showPause(){document.getElementById("pausehours").style.display=val("PAUSE")?"":"none"}' +
+    'document.querySelector("select[name=PAUSE]").addEventListener("change",showPause);showPause();' +
+    'function showSource(){var s=val("WEATHER_SOURCE");' +
+    'document.getElementById("source0").style.display=s===0?"":"none";' +
+    'document.getElementById("source1").style.display=s===1?"":"none"}' +
+    'document.querySelector("select[name=WEATHER_SOURCE]").addEventListener("change",showSource);showSource();' +
+    'document.getElementById("save").addEventListener("click",function(){' +
+    'var keys=' + JSON.stringify(keys) + ',out={};' +
+    'keys.forEach(function(k){var v=val(k);if(v!==undefined&&!isNaN(v))out[k]=v});' +
+    'if(!val("PAUSE")){out.WEATHER_PAUSE_START=0;out.WEATHER_PAUSE_END=0}' +
+    'out.CITY=document.querySelector("input[name=CITY]").value.trim();' +
+    'var m=/[?&]return_to=([^&]*)/.exec(location.search);' +
+    'var base=m?decodeURIComponent(m[1]):"pebblejs://close#";' +
+    'document.location=base+encodeURIComponent(JSON.stringify(out))});';
+}
 
 // Why the Pebble app's weather isn't shown, from app_weather.js's status.
 var UNAVAILABLE = {
@@ -213,7 +243,7 @@ function saidNote(status) {
   var now = [status.condition, status.phrase && status.phrase !== status.condition ?
     '"' + status.phrase + '"' : '', status.temp].filter(function (x) { return x; }).join(', ');
   var next = BAD[status.next] ? BAD[status.next] + ' ' + when(status.nextTime, status.at) :
-    'none in the next week';
+    'none in the next six days';
   var days = (status.days || []).map(function (d) {
     return WEEKDAYS[new Date(d[0] * 1000).getDay()].slice(0, 3) + ' ' + d[1].replace(/_/g, ' ');
   }).join(', ');
@@ -242,13 +272,14 @@ function sourceNote(s, status) {
     text = 'PTW1 hasn\'t had the Pebble app\'s weather yet.';
   }
   if (status.paused) {
-    text += ' Weather updates are paused at this hour, so the watch keeps the weather it had ' +
-      'before the pause, until you save.';
+    text += ' Weather updates are paused at this hour: the weather complications go empty once ' +
+      'the last update is 3 hours old, until the pause ends or you save.';
   }
   return '<div class="note">' + text + '</div>';
 }
 
-// `resolvedCity` is what the city setting was matched to (see weather.js), or null.
+// `resolved` is what the city setting was matched to (see resolvedCity() in
+// weather.js), or null.
 function cityNote(resolved) {
   if (resolved && resolved.notFound) {
     return '<div class="note">City not found, so the phone\'s location is used. ' +
@@ -311,16 +342,17 @@ function html(s, resolvedCity, weatherStatus) {
     '<div id="source0">' +
     '<div class="note">The same weather, for the same place, as the watch\'s Weather app. It ' +
     'needs plugins, a preview you turn on in the Pebble app\'s settings; until then the ' +
-    'weather complications stay empty.</div>' +
+    'weather complications stay empty. The Pebble app doesn\'t say how old its weather is, so ' +
+    'like the Weather app, PTW1 shows it however long ago the Pebble app last fetched it.</div>' +
     sourceNote(s, weatherStatus) +
     '<div class="note">Next rain or snow follows the Weather app: the rain or snow it shows ' +
-    'now, or else in the next 11 hours on its hourly dial, or else the next day, up to a week ' +
+    'now, or else in the next 11 hours on its hourly dial, or else the next day, up to six days ' +
     'ahead, it shows rain or snow for, from that day\'s first rainy or snowy hour.</div></div>' +
     '<div id="source1">' +
     '<div class="row"><span>City</span><input type="text" name="CITY" placeholder="Phone location" value="' +
     escapeHtml(s.CITY) + '"></div>' +
     cityNote(resolvedCity) +
-    '<div class="note">Next rain or snow looks up to a week ahead, counts thunder too and needs ' +
+    '<div class="note">Next rain or snow looks up to six days ahead, counts thunder too and needs ' +
     'at least a 50% chance. In Norway, Sweden and Finland the next two hours come from ' +
     'weather radar. Weather data from MET Norway (CC BY 4.0), fetched at most every 3 hours ' +
     'outside the Nordic countries, as it asks.</div></div>' +
@@ -332,13 +364,17 @@ function html(s, resolvedCity, weatherStatus) {
     '<div class="row"><span>To</span>' + hours('WEATHER_PAUSE_END', pauseEnd) + '</div>' +
     '</div>' +
     '<div class="note">Updates every 30 minutes, but not during the pause hours. Saving these ' +
-    'settings updates it straight away. After 3 hours without an update the weather ' +
-    'complications stay empty.</div></div>' +
+    'settings updates it straight away. After 3 hours without an update (the phone out of ' +
+    'reach, the weather unavailable, or the pause hours) the weather complications stay ' +
+    'empty.</div></div>' +
     '<button id="save">Save</button>' +
-    '<script>' + SCRIPT + '</script></body></html>';
+    '<script>' + script(Object.keys(s).filter(function (k) { return k !== 'CITY'; })) +
+    '</script></body></html>';
 }
 
 module.exports = {
+  SLOT: SLOT,
+  isWeatherSlot: isWeatherSlot,
   url: function (settings, resolvedCity, weatherStatus) {
     return 'data:text/html;charset=utf-8,' +
       encodeURIComponent(html(settings, resolvedCity, weatherStatus));

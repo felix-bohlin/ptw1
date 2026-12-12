@@ -12,7 +12,10 @@
 // is off until the user turns plugins on in the Pebble app. ES5 for every
 // PebbleKit JS runtime.
 
-var CONDITION = require('./weather').CONDITION;
+var common = require('./common');
+
+var CONDITION = common.CONDITION;
+var isBad = common.isBad;
 
 // The Pebble app's built-in weather plugin, asked for by name so that another
 // plugin serving weather can't answer instead: this one serves exactly what
@@ -24,8 +27,6 @@ var PROPERTIES = ['name', 'temperature', 'high', 'low', 'condition', 'condition_
 
 var HOUR = 60 * 60;
 var DAY = 24 * HOUR;
-// How far ahead to look for bad weather (see FORECAST_DAYS in weather.js).
-var FORECAST_DAYS = 7;
 // The hours on the Weather app's hourly dial: this one and the next 11.
 var DIAL_HOURS = 12;
 // How long to wait for the Pebble app's weather before saying there is none.
@@ -53,10 +54,6 @@ function condition(code, night) {
     return night ? CONDITION.PARTLY_NIGHT : CONDITION.PARTLY_DAY;
   }
   return c || CONDITION.UNKNOWN;
-}
-
-function isBad(cond) {
-  return cond === CONDITION.RAIN || cond === CONDITION.SNOW || cond === CONDITION.THUNDER;
 }
 
 function property(instance, name) {
@@ -140,8 +137,9 @@ function badHour(hours, now, from, to) {
 // The next rain or snow as the watch's Weather app shows it: now, if the
 // current condition is rain or snow; else the first rainy or snowy hour on its
 // hourly dial, which shows this hour and the next 11 (into tomorrow after
-// midnight); else the first day from tomorrow, up to a week ahead, that its
-// main screen shows rain or snow for. Past the dial each day's forecast
+// midnight); else the first day from tomorrow, up to the end of the sixth day
+// after today (common.forecastEnd()), that its main screen shows rain or snow
+// for. Past the dial each day's forecast
 // decides, not its hours: they only say when the rain or snow starts that day,
 // at the first such hour, or else at noon. The rest of today, past the dial,
 // isn't shown and doesn't count. Without day forecasts the hours alone decide.
@@ -150,7 +148,7 @@ function nextBad(instance, current, now) {
   if (isBad(current)) {
     return { condition: current, time: now - now % HOUR };
   }
-  var limit = now + FORECAST_DAYS * DAY;
+  var limit = common.forecastEnd(now);
   var hours = series(instance, 'hourly_condition_code', 'longText');
   var days = series(instance, 'daily_condition_code', 'longText');
   if (hours) {
@@ -169,11 +167,9 @@ function nextBad(instance, current, now) {
     if (dayStart <= now || !isBad(dayCond)) {
       continue;  // today or earlier, or a dry day
     }
-    if (dayStart + days.step / 2 >= limit) {
-      return null;  // a week ahead, as the noon its time would be
-    }
     var hour = badHour(hours, now, dayStart, dayStart + days.step);
-    return { condition: dayCond, time: hour ? hour.time : dayStart + days.step / 2 };
+    var time = hour ? hour.time : dayStart + days.step / 2;
+    return time < limit ? { condition: dayCond, time: time } : null;
   }
   return null;
 }
@@ -192,19 +188,13 @@ function comingDays(instance, now, count) {
   return out;
 }
 
-// Local midnight (seconds) starting the day `t` falls in.
-function midnight(t) {
-  var d = new Date(t * 1000);
-  return Math.floor(new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() / 1000);
-}
-
 // The day the high and low are for: the day the Pebble app fetched the weather,
 // which its series start on, as the phone's local midnight. Today if it gives
 // no series.
 function forecastDay(instance, now) {
   var s = series(instance, 'hourly_condition_code', 'longText') ||
     series(instance, 'daily_condition_code', 'longText');
-  return midnight(s ? s.start + 12 * HOUR : now);
+  return common.midnight(s ? s.start + 12 * HOUR : now);
 }
 
 // The watch's reading for `now` (seconds) from a `weather/location` instance,

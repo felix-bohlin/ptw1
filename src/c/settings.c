@@ -93,8 +93,20 @@ void settings_save(const Settings *s) {
 }
 
 bool settings_slot_is_weather(SlotKind kind) {
-  return (kind >= SLOT_WEATHER && kind <= SLOT_TEMP_FORECAST_LINE) ||
-         (kind >= SLOT_HIGH_LOW && kind <= SLOT_TEMP_HIGH_LOW_LINE);
+  // The phone has its own list: the Weather group of the slot menu in
+  // src/pkjs/config.js. test/sync.test.js checks that the two agree.
+  static const bool WEATHER[SLOT_KIND_COUNT] = {
+    [SLOT_WEATHER] = true,
+    [SLOT_TEMPERATURE] = true,
+    [SLOT_FORECAST] = true,
+    [SLOT_TEMP_FORECAST] = true,
+    [SLOT_TEMP_FORECAST_LINE] = true,
+    [SLOT_HIGH_LOW] = true,
+    [SLOT_WEATHER_HIGH_LOW] = true,
+    [SLOT_TEMP_HIGH_LOW] = true,
+    [SLOT_TEMP_HIGH_LOW_LINE] = true,
+  };
+  return (unsigned)kind < SLOT_KIND_COUNT && WEATHER[kind];
 }
 
 bool settings_uses_weather(const Settings *s) {

@@ -5,23 +5,77 @@
 #define WEATHER_PERSIST_KEY 2
 
 #define UPDATE_INTERVAL_S (30 * 60)    // ask for a new reading this often
-#define STALE_AFTER_S (3 * 60 * 60)    // show a dash once a reading is this old
+#define STALE_AFTER_S (3 * 60 * 60)    // the weather slots go empty once a reading is this old
+// Minimum time between requests, so a phone that doesn't answer isn't asked
+// every minute.
+#define RETRY_S (5 * 60)
+// After the phone says it has no weather, ask again only this much later: it
+// sends the weather by itself as soon as it has some.
+#define NONE_RETRY_S (30 * 60)
 
-void weather_load(WeatherReading *w) {
-  *w = (WeatherReading){ 0 };
-  if (persist_exists(WEATHER_PERSIST_KEY)) {
-    persist_read_data(WEATHER_PERSIST_KEY, w, sizeof(*w));
-  }
-  if (w->condition >= WEATHER_CONDITION_COUNT) {
-    w->condition = WEATHER_UNKNOWN;
-  }
+static time_t s_last_request;
+static time_t s_none_at;  // when the phone last said it has no weather; 0 = not since
+
+static uint8_t known_condition(int32_t condition) {
+  return condition >= 0 && condition < WEATHER_CONDITION_COUNT ? (uint8_t)condition
+                                                               : WEATHER_UNKNOWN;
+}
+
+// Unknown conditions become WEATHER_UNKNOWN, and so does a next condition that
+// isn't rain, snow or thunder.
+static void sanitize(WeatherReading *w) {
+  w->condition = known_condition(w->condition);
   if (!weather_is_bad(w->next_condition)) {
     w->next_condition = WEATHER_UNKNOWN;
   }
 }
 
-void weather_save(const WeatherReading *w) {
+static void save(const WeatherReading *w) {
   persist_write_data(WEATHER_PERSIST_KEY, w, sizeof(*w));
+}
+
+void weather_init(WeatherReading *w, time_t now) {
+  *w = (WeatherReading){ 0 };
+  if (persist_exists(WEATHER_PERSIST_KEY)) {
+    persist_read_data(WEATHER_PERSIST_KEY, w, sizeof(*w));
+  }
+  sanitize(w);
+  s_last_request = now;
+}
+
+bool weather_receive(DictionaryIterator *iter, WeatherReading *w, time_t now) {
+  if (dict_find(iter, MESSAGE_KEY_WEATHER_NONE)) {
+    *w = (WeatherReading){ 0 };
+    s_none_at = now;
+    save(w);
+    return true;
+  }
+  Tuple *temp = dict_find(iter, MESSAGE_KEY_WEATHER_TEMP);
+  Tuple *condition = dict_find(iter, MESSAGE_KEY_WEATHER_CONDITION);
+  if (!temp || !condition) {
+    return false;
+  }
+  Tuple *next = dict_find(iter, MESSAGE_KEY_WEATHER_NEXT_CONDITION);
+  Tuple *next_time = dict_find(iter, MESSAGE_KEY_WEATHER_NEXT_TIME);
+  *w = (WeatherReading){
+    .temp_c10 = (int16_t)temp->value->int32,
+    .condition = known_condition(condition->value->int32),
+    .next_condition = next && next_time ? known_condition(next->value->int32) : WEATHER_UNKNOWN,
+    .updated = (int32_t)now,
+    .next_time = next_time ? next_time->value->int32 : 0,
+  };
+  Tuple *high = dict_find(iter, MESSAGE_KEY_WEATHER_HIGH);
+  Tuple *low = dict_find(iter, MESSAGE_KEY_WEATHER_LOW);
+  Tuple *day = dict_find(iter, MESSAGE_KEY_WEATHER_DAY);
+  if (high && low && day) {
+    w->high_c10 = (int16_t)high->value->int32;
+    w->low_c10 = (int16_t)low->value->int32;
+    w->day = day->value->int32;
+  }
+  sanitize(w);
+  s_none_at = 0;
+  save(w);
+  return true;
 }
 
 // A reading "from the future" means the clock was set back; treat it as old.
@@ -34,8 +88,24 @@ bool weather_is_fresh(const WeatherReading *w, time_t now) {
   return !age_at_least(w, now, STALE_AFTER_S);
 }
 
-bool weather_needs_update(const WeatherReading *w, time_t now) {
-  return age_at_least(w, now, UPDATE_INTERVAL_S);
+// Whether `then` (0 = never) was less than `seconds` before `now`.
+static bool within(time_t then, time_t now, int32_t seconds) {
+  return then != 0 && now >= then && now - then < seconds;
+}
+
+void weather_request_if_due(const WeatherReading *w, time_t now) {
+  if (!age_at_least(w, now, UPDATE_INTERVAL_S) || within(s_last_request, now, RETRY_S) ||
+      within(s_none_at, now, NONE_RETRY_S)) {
+    return;
+  }
+  DictionaryIterator *iter;
+  if (app_message_outbox_begin(&iter) != APP_MSG_OK) {
+    return;
+  }
+  dict_write_uint8(iter, MESSAGE_KEY_WEATHER_REQUEST, 1);
+  if (app_message_outbox_send() == APP_MSG_OK) {
+    s_last_request = now;
+  }
 }
 
 bool weather_is_bad(WeatherCondition condition) {
@@ -69,13 +139,10 @@ static void draw_sun(GContext *ctx, GPoint c, int16_t half, GColor color) {
   graphics_fill_circle(ctx, c, icon_part(half, 42));
   graphics_context_set_stroke_color(ctx, color);
   graphics_context_set_stroke_width(ctx, half >= 10 ? 2 : 1);
+  int32_t r1 = icon_part(half, 64), r2 = icon_part(half, 94);
   for (int i = 0; i < 8; i++) {
     int32_t angle = TRIG_MAX_ANGLE * i / 8;
-    int32_t dx = sin_lookup(angle), dy = -cos_lookup(angle);
-    int32_t r1 = icon_part(half, 64), r2 = icon_part(half, 94);
-    graphics_draw_line(ctx,
-                       GPoint(c.x + dx * r1 / TRIG_MAX_RATIO, c.y + dy * r1 / TRIG_MAX_RATIO),
-                       GPoint(c.x + dx * r2 / TRIG_MAX_RATIO, c.y + dy * r2 / TRIG_MAX_RATIO));
+    graphics_draw_line(ctx, point_toward(c, angle, r1), point_toward(c, angle, r2));
   }
 }
 
@@ -129,11 +196,11 @@ static void draw_snow(GContext *ctx, GPoint c, int16_t half, GColor color) {
   graphics_context_set_stroke_width(ctx, half >= 14 ? 3 : 2);
   for (int i = 0; i < 6; i++) {
     int32_t angle = TRIG_MAX_ANGLE * i / 6;
-    graphics_draw_line(ctx, c, icon_toward(c, angle, icon_part(half, 92)));
-    GPoint fork = icon_toward(c, angle, icon_part(half, 52));
+    graphics_draw_line(ctx, c, point_toward(c, angle, icon_part(half, 92)));
+    GPoint fork = point_toward(c, angle, icon_part(half, 52));
     int32_t branch = icon_part(half, 34);
-    graphics_draw_line(ctx, fork, icon_toward(fork, angle - TRIG_MAX_ANGLE / 8, branch));
-    graphics_draw_line(ctx, fork, icon_toward(fork, angle + TRIG_MAX_ANGLE / 8, branch));
+    graphics_draw_line(ctx, fork, point_toward(fork, angle - TRIG_MAX_ANGLE / 8, branch));
+    graphics_draw_line(ctx, fork, point_toward(fork, angle + TRIG_MAX_ANGLE / 8, branch));
   }
 }
 

@@ -2,7 +2,8 @@
 
 #include <pebble.h>
 
-// Weather conditions, as sent by the phone (keep in sync with src/pkjs/weather.js).
+// Weather conditions, as sent by the phone (keep in sync with CONDITION in
+// src/pkjs/common.js; test/sync.test.js checks it).
 typedef enum {
   WEATHER_UNKNOWN = 0,
   WEATHER_CLEAR_DAY,
@@ -29,14 +30,26 @@ typedef struct {
   int32_t day;
 } WeatherReading;
 
-void weather_load(WeatherReading *w);
-void weather_save(const WeatherReading *w);
+// The stored reading, and when to ask the phone for a new one.
 
-// True while the reading is recent enough to show.
+// Loads the stored reading into `w`. The phone fetches weather by itself when
+// the face starts, so the first request waits as if one was made at `now`.
+void weather_init(WeatherReading *w, time_t now);
+
+// Reads a weather message from the phone into `w` and stores it: a reading
+// that arrived at `now`, or word that the phone has none, which clears `w` so
+// the weather slots stay empty instead of showing an old reading. False if the
+// message is neither.
+bool weather_receive(DictionaryIterator *iter, WeatherReading *w, time_t now);
+
+// True while the reading is recent enough to show: under 3 hours old.
 bool weather_is_fresh(const WeatherReading *w, time_t now);
 
-// True when it is time to ask the phone for a new reading.
-bool weather_needs_update(const WeatherReading *w, time_t now);
+// Asks the phone for a new reading if one is due: `w` is 30 minutes old, and
+// the phone was neither asked in the last 5 minutes nor said it had none in
+// the last 30. Whether weather is wanted at all (a slot shows it, the hour
+// isn't paused, the phone is connected) is for the caller to check.
+void weather_request_if_due(const WeatherReading *w, time_t now);
 
 // True for the conditions the forecast slot looks out for.
 bool weather_is_bad(WeatherCondition condition);

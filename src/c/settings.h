@@ -15,8 +15,8 @@ typedef enum {
   THEME_COUNT
 } Theme;
 
-// Stored and sent as numbers, so only ever append (keep in sync with
-// src/pkjs/config.js).
+// Stored and sent as numbers, so only ever append (keep in sync with SLOT in
+// src/pkjs/config.js; test/sync.test.js checks it).
 typedef enum {
   SLOT_EMPTY = 0,
   SLOT_DATE,

@@ -3,7 +3,8 @@
 // install).
 //
 // The phone's XMLHttpRequest, localStorage, location and clock are faked; a
-// test's `server(url, requestHeaders)` answers each request synchronously.
+// test's `server(url, requestHeaders)` answers each request synchronously, or
+// with `{ network: true }` fails it as if the phone were offline.
 
 // "Today" for the high and low is a local day; fix the time zone so it is the
 // same everywhere (UTC+1 in December).
@@ -28,6 +29,7 @@ let now = 0;              // seconds
 let server = null;        // (url, requestHeaders) -> { status, body, headers }
 let requests = [];        // { url, headers }
 let logs = [];
+let located = 0;          // times the phone's location was asked for
 
 const realNow = Date.now;
 Date.now = () => now * 1000;
@@ -43,7 +45,10 @@ Object.defineProperty(global, 'navigator', {
   value: {
     language: 'sv-SE',
     geolocation: {
-      getCurrentPosition(ok) { ok({ coords: { latitude: 57.71, longitude: 11.97 } }); }
+      getCurrentPosition(ok) {
+        located++;
+        ok({ coords: { latitude: 57.71, longitude: 11.97 } });
+      }
     }
   }
 });
@@ -55,6 +60,10 @@ global.XMLHttpRequest = function () {
   this.send = () => {
     requests.push({ url: this.url, headers });
     const answer = server(this.url, headers);
+    if (answer.network) {
+      this.onerror();
+      return;
+    }
     this.status = answer.status;
     this.responseText = typeof answer.body === 'string' ? answer.body : JSON.stringify(answer.body);
     this.responseHeaders = answer.headers || {};
@@ -70,19 +79,26 @@ function reset(iso) {
   localStorage.data = {};
   requests = [];
   logs = [];
+  located = 0;
 }
 
-// Fetches a reading; the fake server answers at once, so this is synchronous.
-function fetchReading() {
+// Fetches the weather for `city` (the phone's location if empty): the reading,
+// or { error }. The fake server answers at once, so this is synchronous.
+function fetchResult(city = '') {
   let result;
   const log = console.log;
   console.log = (message) => logs.push(String(message));
   try {
-    weather.fetch('', (reading) => { result = reading; }, (error) => { result = { error }; });
+    weather.fetch(city, (reading) => { result = reading; }, (error) => { result = { error }; });
   } finally {
     console.log = log;
   }
-  assert.ok(result, 'no reading');
+  assert.ok(result, 'no answer');
+  return result;
+}
+
+function fetchReading(city) {
+  const result = fetchResult(city);
   assert.equal(result.error, undefined);
   return result;
 }
@@ -295,6 +311,17 @@ test('6-hourly snow at a 70% chance counts', () => {
   assert.equal(reading.WEATHER_NEXT_CONDITION, C.SNOW);
 });
 
+test("the next rain is looked for to the end of the sixth day after today, never on today's weekday", () => {
+  // Friday 13:07 in Stockholm. The 6-hourly step from 19:00 next Thursday counts.
+  const thursday = readingFor({ symbol: (h) => (h >= 150 ? 'rain' : 'cloudy') });
+  assert.equal(thursday.WEATHER_NEXT_CONDITION, C.RAIN);
+  assert.equal(new Date(thursday.WEATHER_NEXT_TIME * 1000).getDay(), 4);
+  // Rain from 01:00 next Friday is less than a week away, but the watch would
+  // show it as FRI on a Friday.
+  const friday = readingFor({ symbol: (h) => (h >= 156 ? 'rain' : 'cloudy') });
+  assert.equal(friday.WEATHER_NEXT_CONDITION, C.UNKNOWN);
+});
+
 test('without radar, rain now at a 30% chance shows as cloudy', () => {
   const reading = readingFor(
     { symbol: (h) => (h < 2 ? 'lightrain' : 'cloudy'), chance: () => 30 },
@@ -459,4 +486,68 @@ test("today's high and low start over at local midnight", () => {
   assert.equal(reading.WEATHER_DAY, localMidnight('2026-12-11T23:00:00Z'));
   assert.equal(reading.WEATHER_HIGH, 30);
   assert.equal(reading.WEATHER_LOW, 10);
+});
+
+// --- City ---------------------------------------------------------------------
+
+const isGeocoding = (url) => url.includes('geocoding-api.open-meteo.com');
+const GOTEBORG = {
+  name: 'Göteborg', latitude: 57.70716, longitude: 11.96679, country_code: 'SE',
+  feature_code: 'PPLA', population: 572799
+};
+
+// Answers city searches with `places(url)` (or a failure), and MET Norway as usual.
+function serveCity(places) {
+  const met = server;
+  server = (url, headers) => {
+    if (!isGeocoding(url)) {
+      return met(url, headers);
+    }
+    const answer = places(url);
+    return Array.isArray(answer) ? { status: 200, body: { results: answer } } : answer;
+  };
+}
+
+test("a city's weather is for the city, not the phone, and the lookup is kept", () => {
+  reset('2026-12-11T12:07:00Z');
+  serve({ symbol: () => 'cloudy' });
+  serveCity(() => [{ name: 'Göteborg Landvetter', feature_code: 'AIRP', population: 0 }, GOTEBORG]);
+  fetchReading('Göteborg');
+  assert.equal(located, 0);
+  assert.ok(requests.some((r) => r.url.includes('lat=57.71&lon=11.97')));
+  assert.deepEqual(weather.resolvedCity('Göteborg').label, 'Göteborg, SE');
+  requests = [];
+  fetchReading('göteborg');
+  assert.equal(requests.filter((r) => isGeocoding(r.url)).length, 0);
+});
+
+test("a city that doesn't exist uses the phone's location, and says so", () => {
+  reset('2026-12-11T12:07:00Z');
+  serve({ symbol: () => 'cloudy' });
+  serveCity(() => []);
+  fetchReading('Gotheburgh');
+  assert.equal(located, 1);
+  // Searched in Swedish, then English.
+  assert.equal(requests.filter((r) => isGeocoding(r.url)).length, 2);
+  assert.deepEqual(weather.resolvedCity('Gotheburgh'), { notFound: true });
+});
+
+test("a city that can't be looked up gives no weather, not the phone's location's", () => {
+  for (const failure of [{ network: true }, { status: 503, body: 'busy' }]) {
+    reset('2026-12-11T12:07:00Z');
+    serve({ symbol: () => 'cloudy' });
+    serveCity(() => failure);
+    const result = fetchResult('Göteborg');
+    assert.match(result.error, /city lookup failed/);
+    assert.equal(located, 0);
+    assert.equal(requests.filter((r) => r.url.includes('api.met.no')).length, 0);
+    // Not remembered as missing: it is looked up again next time.
+    assert.equal(weather.resolvedCity('Göteborg'), null);
+  }
+  // Failing only on the second search, in English, is a failure too.
+  reset('2026-12-11T12:07:00Z');
+  serve({ symbol: () => 'cloudy' });
+  serveCity((url) => (url.includes('language=en') ? { network: true } : []));
+  assert.match(fetchResult('Göteborg').error, /city lookup failed/);
+  assert.equal(located, 0);
 });

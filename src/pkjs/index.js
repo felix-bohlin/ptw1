@@ -2,21 +2,16 @@
 // readings from the Pebble app's Complications list.
 
 var appWeather = require('./app_weather');
+var common = require('./common');
 var complications = require('./complications');
 var config = require('./config');
 var weather = require('./weather');
 
+var SLOT = config.SLOT;
+
 var STORAGE_KEY = 'ptw1-settings';
 // Where the last weather reading came from, for the settings page.
 var WEATHER_STATUS_KEY = 'ptw1-weather-status';
-
-// The slot kinds that show weather (see SlotKind and settings_slot_is_weather()
-// in src/c/settings.h and settings.c).
-var SLOT_WEATHER = 3;
-var SLOT_TEMP_FORECAST_LINE = 7;
-var SLOT_HIGH_LOW = 10;
-var SLOT_TEMP_HIGH_LOW_LINE = 13;
-var SLOT_APP = 14;
 
 // Values of the WEATHER_SOURCE setting.
 var SOURCE_PEBBLE_APP = 0;
@@ -27,9 +22,9 @@ var DEFAULTS = {
   STYLE: 0,
   THEME: 0,
   ACCENT: 0xDB,
-  SLOT3: 1,
-  SLOT6: 6,
-  SLOT9: 0,
+  SLOT3: SLOT.DATE,
+  SLOT6: SLOT.TEMP_FORECAST,
+  SLOT9: SLOT.EMPTY,
   MINUTE_TICKS: 0,
   BATT_CORNER: 1,
   BATT_THRESHOLD: 20,
@@ -59,11 +54,7 @@ function merge(base, extra) {
 }
 
 function loadSettings() {
-  try {
-    return merge(DEFAULTS, JSON.parse(localStorage.getItem(STORAGE_KEY)));
-  } catch (e) {
-    return merge(DEFAULTS, null);
-  }
+  return merge(DEFAULTS, common.readJSON(STORAGE_KEY));
 }
 
 function watchSettings(settings) {
@@ -76,18 +67,19 @@ function watchSettings(settings) {
   return out;
 }
 
-function isWeatherSlot(kind) {
-  return (kind >= SLOT_WEATHER && kind <= SLOT_TEMP_FORECAST_LINE) ||
-    (kind >= SLOT_HIGH_LOW && kind <= SLOT_TEMP_HIGH_LOW_LINE);
+// Whether any of the three slots shows a kind that `test(kind)` accepts.
+function anySlot(settings, test) {
+  return [settings.SLOT3, settings.SLOT6, settings.SLOT9].some(test);
 }
 
 function usesWeather(settings) {
-  return isWeatherSlot(settings.SLOT3) || isWeatherSlot(settings.SLOT6) ||
-    isWeatherSlot(settings.SLOT9);
+  return anySlot(settings, config.isWeatherSlot);
 }
 
 function usesApp(settings) {
-  return settings.SLOT3 === SLOT_APP || settings.SLOT6 === SLOT_APP || settings.SLOT9 === SLOT_APP;
+  return anySlot(settings, function (kind) {
+    return kind === SLOT.APP;
+  });
 }
 
 // Same rule as settings_weather_paused() in src/c/settings.c.
@@ -152,11 +144,7 @@ function saveWeatherStatus(status) {
 }
 
 function loadWeatherStatus() {
-  try {
-    return JSON.parse(localStorage.getItem(WEATHER_STATUS_KEY));
-  } catch (e) {
-    return null;
-  }
+  return common.readJSON(WEATHER_STATUS_KEY);
 }
 
 // What the watch last acknowledged, so the Pebble app's weather is sent only

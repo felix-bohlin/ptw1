@@ -4,19 +4,12 @@
 // decides whether it is raining or snowing now and in the next two hours.
 // ES5 for every PebbleKit JS runtime.
 
-// Keep in sync with WeatherCondition in src/c/weather.h.
-var CONDITION = {
-  UNKNOWN: 0,
-  CLEAR_DAY: 1,
-  CLEAR_NIGHT: 2,
-  PARTLY_DAY: 3,
-  PARTLY_NIGHT: 4,
-  CLOUDY: 5,
-  FOG: 6,
-  RAIN: 7,
-  SNOW: 8,
-  THUNDER: 9
-};
+var common = require('./common');
+
+var CONDITION = common.CONDITION;
+var isBad = common.isBad;
+var midnight = common.midnight;
+var readJSON = common.readJSON;
 
 var COORDS_KEY = 'ptw1-last-coords';
 var GEOCODE_KEY_PREFIX = 'ptw1-geocode:';
@@ -123,14 +116,6 @@ function responseHeader(xhr, name) {
   }
 }
 
-function readJSON(key) {
-  try {
-    return JSON.parse(localStorage.getItem(key));
-  } catch (e) {
-    return null;
-  }
-}
-
 function geocodeCacheKey(city) {
   return GEOCODE_KEY_PREFIX + city.toLowerCase();
 }
@@ -161,24 +146,21 @@ function searchCity(city, language, onSuccess, onError) {
   }, onError);
 }
 
-// City name -> {lat, lon, label}, cached so it is looked up only once per city.
-// Searched in the phone's language first, so local names like "Göteborg" work,
-// then in English.
+// City name -> onSuccess({lat, lon, label}), or onSuccess(null) if there is no
+// such city; onError(message) if the lookup itself failed, for example with no
+// network. Cached, so each city is looked up only once. Searched in the phone's
+// language first, so local names like "Göteborg" work, then in English.
 function geocode(city, onSuccess, onError) {
   var cacheKey = geocodeCacheKey(city);
   var cached = readJSON(cacheKey);
-  if (cached && cached.notFound) {
-    onError('city not found: ' + city);
-    return;
-  }
   if (cached) {
-    onSuccess(cached);
+    onSuccess(cached.notFound ? null : cached);
     return;
   }
   // Remember a miss too, so a misspelt city isn't searched for every update.
   function notFound() {
     localStorage.setItem(cacheKey, JSON.stringify({ notFound: true }));
-    onError('city not found: ' + city);
+    onSuccess(null);
   }
   function found(place) {
     var coords = {
@@ -229,25 +211,26 @@ function phoneLocation(onSuccess, onError) {
   }, { timeout: 15000, maximumAge: 10 * 60 * 1000 });
 }
 
+// Where to get the weather for: the city, if one is set; the phone's location
+// if none is, or if there is no such city (the settings page says so). If the
+// city can't be looked up, for example with no network, there is no weather
+// this time rather than the phone's location: that would send where the phone
+// is to MET Norway, and show weather for somewhere else.
 function locate(city, onSuccess, onError) {
-  if (city) {
-    // An unknown city falls back to the phone's location.
-    geocode(city, onSuccess, function (err) {
-      console.log('PTW1 weather: ' + err + '; using phone location');
-      phoneLocation(onSuccess, onError);
-    });
-  } else {
+  if (!city) {
     phoneLocation(onSuccess, onError);
+    return;
   }
-}
-
-// How far ahead to look for bad weather. The watch names the weekday for
-// anything a day or more away, so this stays under a week to keep weekday
-// names unambiguous.
-var FORECAST_DAYS = 7;
-
-function isBad(cond) {
-  return cond === CONDITION.RAIN || cond === CONDITION.SNOW || cond === CONDITION.THUNDER;
+  geocode(city, function (coords) {
+    if (coords) {
+      onSuccess(coords);
+      return;
+    }
+    console.log('PTW1 weather: city not found: ' + city + '; using phone location');
+    phoneLocation(onSuccess, onError);
+  }, function (err) {
+    onError('city lookup failed (' + err + ')');
+  });
 }
 
 function seconds(isoTime) {
@@ -365,6 +348,7 @@ function reading(series, nowcast, now) {
   }
   var next = null;
   var searchFrom = now;
+  var end = common.forecastEnd(now);
   if (radar) {
     // The radar decides the next two hours, and whether it is wet now.
     var steps = nowcast.steps;
@@ -386,7 +370,7 @@ function reading(series, nowcast, now) {
     if (!s.span || s.t + s.span <= searchFrom) {
       continue;
     }
-    if (s.t >= now + FORECAST_DAYS * 24 * 60 * 60) {
+    if (s.t >= end) {
       break;
     }
     var cond = condition(s.symbol);
@@ -400,12 +384,6 @@ function reading(series, nowcast, now) {
     WEATHER_NEXT_CONDITION: next ? next.condition : CONDITION.UNKNOWN,
     WEATHER_NEXT_TIME: next ? next.time : 0
   };
-}
-
-// Local midnight starting the day `days` after the one containing `t` (seconds).
-function midnight(t, days) {
-  var d = new Date(t * 1000);
-  return Math.floor(new Date(d.getFullYear(), d.getMonth(), d.getDate() + days).getTime() / 1000);
 }
 
 // Today's high and low, midnight to midnight, in tenths of a degree: from the
@@ -507,7 +485,6 @@ function fetchWeather(city, onReading, onError) {
 }
 
 module.exports = {
-  CONDITION: CONDITION,
   fetch: fetchWeather,
   resolvedCity: resolvedCity
 };

@@ -2,7 +2,8 @@
 //
 // Tick marks around the edge, hour and minute hands, a hub ring, and three
 // optional complication slots at 3, 6 and 9 o'clock. A thin second hand
-// appears only while the backlight is on (on platforms that report it).
+// appears while the backlight is on (on platforms that report it) and, if
+// turned on in settings, for a few seconds after a flick of the wrist.
 //
 // The face is laid out in the layer's unobstructed bounds, so it shrinks to
 // fit above Timeline Quick View instead of being covered by it.
@@ -48,12 +49,6 @@
 // The second hand grows out of the hub as it appears, and draws back in.
 #define SECONDS_GROW_MS 250
 #define SECONDS_SHRINK_MS 200
-// Minimum time between weather requests, so a phone that doesn't answer isn't
-// asked every minute.
-#define WEATHER_RETRY_S (5 * 60)
-// After the phone says it has no weather, ask again only this much later: it
-// sends the weather by itself as soon as it has some.
-#define WEATHER_NONE_RETRY_S (30 * 60)
 
 // ---------------------------------------------------------------------------
 // State
@@ -75,8 +70,6 @@ static AppTimer *s_flick_timer;
 static bool s_flick_subscribed;
 static BatteryChargeState s_battery;
 static WeatherReading s_weather;
-static time_t s_last_weather_request;
-static time_t s_weather_none_at;  // when the phone last said it has no weather; 0 = not since
 static bool s_large_screen;
 static bool s_connected;
 
@@ -207,54 +200,45 @@ static GColor color_alert(void) {
 // ---------------------------------------------------------------------------
 // Geometry helpers
 
-// Unit vector for an angle (0 = 12 o'clock, clockwise), scaled by TRIG_MAX_RATIO.
-static void direction(int32_t angle, int32_t *dx, int32_t *dy) {
-  *dx = sin_lookup(angle);
-  *dy = -cos_lookup(angle);
-}
+// Angles are 0 at 12 o'clock and go clockwise; see point_toward() in icons.h.
 
-static GPoint along(GPoint c, int32_t dx, int32_t dy, int32_t dist) {
-  return GPoint(c.x + (int16_t)(dx * dist / TRIG_MAX_RATIO),
-                c.y + (int16_t)(dy * dist / TRIG_MAX_RATIO));
-}
-
-// Distance from the center to the outer end of a tick in this direction: the
-// edge of the face's rectangle, or of its circle on round screens.
-static int32_t edge_distance(const Face *f, int32_t dx, int32_t dy, int16_t margin) {
+// Distance from the center to the outer end of a tick at this angle: the edge
+// of the face's rectangle, or of its circle on round screens.
+static int32_t edge_distance(const Face *f, int32_t angle, int16_t margin) {
 #if defined(PBL_ROUND)
-  (void)dx;
-  (void)dy;
+  (void)angle;
   return f->unit / 2 - margin;
 #else
   int32_t hx = f->bounds.size.w / 2 - margin;
   int32_t hy = f->bounds.size.h / 2 - margin;
-  int32_t adx = dx < 0 ? -dx : dx;
-  int32_t ady = dy < 0 ? -dy : dy;
+  int32_t sin_a = sin_lookup(angle), cos_a = cos_lookup(angle);
+  int32_t adx = sin_a < 0 ? -sin_a : sin_a;
+  int32_t ady = cos_a < 0 ? -cos_a : cos_a;
   int32_t tx = adx ? hx * TRIG_MAX_RATIO / adx : INT32_MAX;
   int32_t ty = ady ? hy * TRIG_MAX_RATIO / ady : INT32_MAX;
   return tx < ty ? tx : ty;
 #endif
 }
 
-// A line from `from` to `to` pixels out from the center along a direction.
-static void draw_ray(GContext *ctx, GPoint c, int32_t dx, int32_t dy,
-                     int32_t from, int32_t to, int16_t width, GColor color) {
+// A line from `from` to `to` pixels out from `c` at an angle.
+static void draw_ray(GContext *ctx, GPoint c, int32_t angle, int32_t from, int32_t to,
+                     int16_t width, GColor color) {
   graphics_context_set_stroke_color(ctx, color);
   graphics_context_set_stroke_width(ctx, width);
-  graphics_draw_line(ctx, along(c, dx, dy, from), along(c, dx, dy, to));
+  graphics_draw_line(ctx, point_toward(c, angle, from), point_toward(c, angle, to));
 }
 
 // ---------------------------------------------------------------------------
 // Ticks and hands
 
-// Outer end of a tick line `width` wide in this direction: its round cap ends
-// the same distance from the edge for every tick.
-static int32_t tick_end(const Face *f, int32_t dx, int32_t dy, int16_t width) {
-  return edge_distance(f, dx, dy, px(f, 6) + width / 2);
+// Outer end of a tick line `width` wide at this angle: its round cap ends the
+// same distance from the edge for every tick.
+static int32_t tick_end(const Face *f, int32_t angle, int16_t width) {
+  return edge_distance(f, angle, px(f, 6) + width / 2);
 }
 
-static int32_t tick_outer(const Face *f, int32_t dx, int32_t dy) {
-  return tick_end(f, dx, dy, px(f, f->style->tick_w));
+static int32_t tick_outer(const Face *f, int32_t angle) {
+  return tick_end(f, angle, px(f, f->style->tick_w));
 }
 
 static bool has_hour_tick(const StyleSpec *st, int hour) {
@@ -262,10 +246,8 @@ static bool has_hour_tick(const StyleSpec *st, int hour) {
 }
 
 static void draw_tick(GContext *ctx, const Face *f, int32_t angle, int16_t len, int16_t width) {
-  int32_t dx, dy;
-  direction(angle, &dx, &dy);
-  int32_t outer = tick_end(f, dx, dy, width);
-  draw_ray(ctx, f->center, dx, dy, outer - len, outer, width, color_fg());
+  int32_t outer = tick_end(f, angle, width);
+  draw_ray(ctx, f->center, angle, outer - len, outer, width, color_fg());
 }
 
 static void draw_ticks(GContext *ctx, const Face *f) {
@@ -293,9 +275,7 @@ static void draw_ticks(GContext *ctx, const Face *f) {
 static int32_t minute_length(const Face *f) {
   int32_t nearest = INT32_MAX;
   for (int i = 1; i <= 2; i++) {
-    int32_t dx, dy;
-    direction(TRIG_MAX_ANGLE * i / 12, &dx, &dy);
-    int32_t tick_ink = tick_outer(f, dx, dy) - px(f, f->style->tick_len) -
+    int32_t tick_ink = tick_outer(f, TRIG_MAX_ANGLE * i / 12) - px(f, f->style->tick_len) -
                        px(f, f->style->tick_w) / 2;
     if (tick_ink < nearest) {
       nearest = tick_ink;
@@ -309,19 +289,17 @@ static int32_t minute_length(const Face *f) {
 // middle of its body.
 static void draw_hand(GContext *ctx, const Face *f, int32_t angle, int32_t length,
                       int16_t body_w, bool hollow, GColor color) {
-  int32_t dx, dy;
-  direction(angle, &dx, &dy);
   int16_t width = px(f, body_w);
   // Lines have round ends, so the body's line starts half its width further
   // out than where its ink begins.
   int32_t body_from = px(f, HAND_BODY_START) + width / 2;
-  draw_ray(ctx, f->center, dx, dy, body_from, length, width + 2 * px(f, HAND_GAP), color_bg());
-  draw_ray(ctx, f->center, dx, dy, 0, body_from, px(f, f->style->stem_w), color);
-  draw_ray(ctx, f->center, dx, dy, body_from, length, width, color);
+  draw_ray(ctx, f->center, angle, body_from, length, width + 2 * px(f, HAND_GAP), color_bg());
+  draw_ray(ctx, f->center, angle, 0, body_from, px(f, f->style->stem_w), color);
+  draw_ray(ctx, f->center, angle, body_from, length, width, color);
 
   if (hollow) {
     int32_t inset = width / 2 + 1;
-    draw_ray(ctx, f->center, dx, dy, body_from + inset, length - inset,
+    draw_ray(ctx, f->center, angle, body_from + inset, length - inset,
              px(f, f->style->hollow_w), color_bg());
   }
 }
@@ -340,18 +318,17 @@ static void draw_second_hand(GContext *ctx, const Face *f, int32_t minute_len) {
   if (s_seconds_scale <= 0) {
     return;
   }
-  int32_t dx, dy;
-  direction(TRIG_MAX_ANGLE * s_now.tm_sec / 60, &dx, &dy);
+  int32_t angle = TRIG_MAX_ANGLE * s_now.tm_sec / 60;
   int32_t tip = (minute_len + px(f, 4)) * s_seconds_scale / 1000;
   int32_t tail = px(f, SECOND_TAIL) * s_seconds_scale / 1000;
   int16_t width = px(f, f->style->second_w);
   int16_t weight_r = (int16_t)(px(f, f->style->second_w + 1) * s_seconds_scale / 1000);
   int16_t cap_r = (int16_t)((px(f, HUB_RADIUS) + 1) * s_seconds_scale / 1000);
-  GPoint weight = along(f->center, dx, dy, -tail);
+  GPoint weight = point_toward(f->center, angle, -tail);
 
-  draw_ray(ctx, f->center, dx, dy, -tail, tip, width + 2, color_bg());
+  draw_ray(ctx, f->center, angle, -tail, tip, width + 2, color_bg());
   fill_circle(ctx, weight, weight_r + 1, color_bg());
-  draw_ray(ctx, f->center, dx, dy, -tail, tip, width, color_alert());
+  draw_ray(ctx, f->center, angle, -tail, tip, width, color_alert());
   fill_circle(ctx, weight, weight_r, color_alert());
   fill_circle(ctx, f->center, cap_r, color_alert());
   fill_circle(ctx, f->center, 1, color_bg());
@@ -389,18 +366,58 @@ static void draw_hands(GContext *ctx, const Face *f) {
 
 // Font sizes follow the screen, not the face, so text doesn't jump in size
 // while Quick View slides in.
-static GFont font(const char *small_key, const char *large_key) {
-  return fonts_get_system_font(s_large_screen ? large_key : small_key);
-}
-
 static int16_t line_height(void) {
   return s_large_screen ? 24 : 18;
 }
 
-static void draw_text_centered(GContext *ctx, const char *text, GFont text_font,
+// The size of small secondary text, such as "14° / 7°" under the weather.
+static int16_t small_font_size(void) {
+  return s_large_screen ? 18 : 14;
+}
+
+// The forecast is drawn a size up from the other slot text so its icon and
+// time are easy to read at a glance.
+static int16_t forecast_font_size(void) {
+  return s_large_screen ? 28 : 24;
+}
+
+// Height of a capital letter in a Gothic font of this size.
+static int16_t cap_height(int16_t font_size) {
+  return font_size * 3 / 5;
+}
+
+// A Gothic system font and its size, which sets where its text sits.
+typedef struct {
+  GFont font;
+  int16_t size;
+} SizedFont;
+
+// Values (the date, temperatures, numbers) are bold, so their strokes hold their
+// own next to the hands; small gray secondary text stays regular.
+static SizedFont gothic(int16_t size, bool bold) {
+  const char *key;
+  switch (size) {
+    case 14: key = bold ? FONT_KEY_GOTHIC_14_BOLD : FONT_KEY_GOTHIC_14; break;
+    case 24: key = bold ? FONT_KEY_GOTHIC_24_BOLD : FONT_KEY_GOTHIC_24; break;
+    case 28: key = bold ? FONT_KEY_GOTHIC_28_BOLD : FONT_KEY_GOTHIC_28; break;
+    default: key = bold ? FONT_KEY_GOTHIC_18_BOLD : FONT_KEY_GOTHIC_18; break;
+  }
+  return (SizedFont){ .font = fonts_get_system_font(key), .size = size };
+}
+
+// A value on one of a slot's lines.
+static SizedFont value_font(void) {
+  return gothic(line_height(), true);
+}
+
+static SizedFont small_font(void) {
+  return gothic(small_font_size(), false);
+}
+
+static void draw_text_centered(GContext *ctx, const char *text, SizedFont font,
                                GColor color, int16_t center_x, int16_t top, int16_t width) {
   graphics_context_set_text_color(ctx, color);
-  graphics_draw_text(ctx, text, text_font, GRect(center_x - width / 2, top, width, 2 * line_height()),
+  graphics_draw_text(ctx, text, font.font, GRect(center_x - width / 2, top, width, 2 * line_height()),
                      GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, NULL);
 }
 
@@ -409,10 +426,8 @@ static void draw_date(GContext *ctx, const Face *f, GPoint center) {
   // Gothic glyphs sit a few pixels below the top of their box; nudge up.
   int16_t top = center.y - line - line / 4;
   int16_t width = px(f, 56);
-  draw_text_centered(ctx, s_weekday, font(FONT_KEY_GOTHIC_18_BOLD, FONT_KEY_GOTHIC_24_BOLD),
-                     color_accent(), center.x, top, width);
-  draw_text_centered(ctx, s_day, font(FONT_KEY_GOTHIC_18_BOLD, FONT_KEY_GOTHIC_24_BOLD),
-                     color_fg(), center.x, top + line, width);
+  draw_text_centered(ctx, s_weekday, value_font(), color_accent(), center.x, top, width);
+  draw_text_centered(ctx, s_day, value_font(), color_fg(), center.x, top + line, width);
 }
 
 // A battery outline with a terminal nub on the right, filled to `percent`.
@@ -451,8 +466,8 @@ static void draw_battery(GContext *ctx, const Face *f, GPoint center) {
   int16_t body_w = px(f, 24), body_h = px(f, 12), gap = px(f, 2);
   GRect body = GRect(center.x - (body_w + px(f, 3)) / 2, center.y - body_h - gap, body_w, body_h);
   draw_battery_icon(ctx, body, px(f, 3), percent, color);
-  draw_text_centered(ctx, s_battery_text, font(FONT_KEY_GOTHIC_14_BOLD, FONT_KEY_GOTHIC_18_BOLD),
-                     color, center.x, center.y - gap, px(f, 56));
+  draw_text_centered(ctx, s_battery_text, gothic(small_font_size(), true), color, center.x,
+                     center.y - gap, px(f, 56));
 }
 
 // --- Corner icons
@@ -464,9 +479,7 @@ static GPoint corner_point(const Face *f, bool right, bool bottom) {
 #if defined(PBL_ROUND)
   // 1:30, 4:30, 7:30 or 10:30.
   int32_t eighths = right ? (bottom ? 3 : 1) : (bottom ? 5 : 7);
-  int32_t dx, dy;
-  direction(TRIG_MAX_ANGLE * eighths / 8, &dx, &dy);
-  return along(f->center, dx, dy, f->unit / 2 - px(f, 20) - inset);
+  return point_toward(f->center, TRIG_MAX_ANGLE * eighths / 8, f->unit / 2 - px(f, 20) - inset);
 #else
   int16_t from_side = px(f, 15) + inset, from_end = px(f, 12) + inset;
   GRect b = f->bounds;
@@ -524,12 +537,12 @@ static void draw_connection_corner(GContext *ctx, const Face *f) {
 // one center line.
 #define TEXT_SIDE_SPACE 1
 
-static int16_t text_ink_width(const char *text, GFont text_font, int16_t font_size) {
+static int16_t text_ink_width(const char *text, SizedFont font) {
   if (!text[0]) {
     return 0;
   }
   GSize size = graphics_text_layout_get_content_size(
-      text, text_font, GRect(0, 0, 200, 2 * font_size), GTextOverflowModeTrailingEllipsis,
+      text, font.font, GRect(0, 0, 200, 2 * font.size), GTextOverflowModeTrailingEllipsis,
       GTextAlignmentLeft);
   return size.w - 2 * TEXT_SIDE_SPACE;
 }
@@ -540,11 +553,11 @@ static int16_t row_top(int16_t y, int16_t font_size) {
   return y - font_size * 2 / 3;
 }
 
-static void draw_text_at(GContext *ctx, const char *text, GFont text_font, int16_t font_size,
-                         GColor color, int16_t ink_left, int16_t top) {
+static void draw_text_at(GContext *ctx, const char *text, SizedFont font, GColor color,
+                         int16_t ink_left, int16_t top) {
   graphics_context_set_text_color(ctx, color);
-  graphics_draw_text(ctx, text, text_font,
-                     GRect(ink_left - TEXT_SIDE_SPACE, top, 200, 2 * font_size),
+  graphics_draw_text(ctx, text, font.font,
+                     GRect(ink_left - TEXT_SIDE_SPACE, top, 200, 2 * font.size),
                      GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
 }
 
@@ -553,8 +566,7 @@ typedef struct {
   WeatherCondition condition;
   int16_t half;              // icon size
   const char *text;
-  GFont font;
-  int16_t font_size;
+  SizedFont font;
   GColor color;
 } IconText;
 
@@ -564,7 +576,7 @@ static int16_t icon_text_gap(const IconText *it) {
 
 static int16_t icon_text_width(const IconText *it) {
   int16_t icon_w = 2 * weather_icon_half_width(it->condition, it->half) + 1;
-  int16_t text_w = text_ink_width(it->text, it->font, it->font_size);
+  int16_t text_w = text_ink_width(it->text, it->font);
   return text_w ? icon_w + icon_text_gap(it) + text_w : icon_w;
 }
 
@@ -573,35 +585,13 @@ static void draw_icon_text(GContext *ctx, const IconText *it, int16_t left, int1
   int16_t r = weather_icon_half_width(it->condition, it->half);
   weather_draw_icon(ctx, it->condition, GPoint(left + r, y), it->half, it->color, color_bg());
   if (it->text[0]) {
-    draw_text_at(ctx, it->text, it->font, it->font_size, it->color,
-                 left + 2 * r + 1 + icon_text_gap(it), row_top(y, it->font_size));
+    draw_text_at(ctx, it->text, it->font, it->color, left + 2 * r + 1 + icon_text_gap(it),
+                 row_top(y, it->font.size));
   }
 }
 
 static bool weather_fresh(void) {
   return weather_is_fresh(&s_weather, time(NULL));
-}
-
-// The forecast is drawn a size up from the other slot text so its icon and
-// time are easy to read at a glance.
-static int16_t forecast_font_size(void) {
-  return s_large_screen ? 28 : 24;
-}
-
-// Height of a capital letter in a Gothic font of this size.
-static int16_t cap_height(int16_t font_size) {
-  return font_size * 3 / 5;
-}
-
-// Values (the date, temperatures, numbers) are bold, so their strokes hold their
-// own next to the hands; small gray secondary text stays regular.
-static GFont gothic(int16_t font_size, bool bold) {
-  switch (font_size) {
-    case 14: return fonts_get_system_font(bold ? FONT_KEY_GOTHIC_14_BOLD : FONT_KEY_GOTHIC_14);
-    case 28: return fonts_get_system_font(bold ? FONT_KEY_GOTHIC_28_BOLD : FONT_KEY_GOTHIC_28);
-    case 24: return fonts_get_system_font(bold ? FONT_KEY_GOTHIC_24_BOLD : FONT_KEY_GOTHIC_24);
-    default: return fonts_get_system_font(bold ? FONT_KEY_GOTHIC_18_BOLD : FONT_KEY_GOTHIC_18);
-  }
 }
 
 // The next rain, snow or thunder in bold accent, if any.
@@ -615,34 +605,43 @@ static bool forecast_icon_text(IconText *it) {
     .half = size / 2,
     .text = s_forecast_text,
     .font = gothic(size, true),
-    .font_size = size,
     .color = color_accent(),
   };
   return true;
 }
 
-static GFont temperature_font(void) {
-  return gothic(line_height(), true);
+// An accent icon on the first line and a value on the second, cut short if
+// wider than `width`: the weather, steps and heart rate slots. Nothing while
+// there is no value.
+static void draw_icon_over_value(GContext *ctx, GPoint center, IconDrawer draw_icon,
+                                 const char *text, int16_t width) {
+  if (!text[0]) {
+    return;
+  }
+  int16_t line = line_height();
+  draw_icon(ctx, GPoint(center.x, center.y - line * 3 / 4), line * 7 / 10, color_accent(),
+            color_bg());
+  // Gothic glyphs sit a few pixels below the top of their box, so the second
+  // line's box starts a quarter line above the center.
+  draw_text_centered(ctx, text, value_font(), color_fg(), center.x, center.y - line / 4, width);
+}
+
+static void draw_condition_icon(GContext *ctx, GPoint center, int16_t half, GColor color,
+                                GColor bg) {
+  weather_draw_icon(ctx, (WeatherCondition)s_weather.condition, center, half, color, bg);
 }
 
 // Condition icon on the first line, temperature on the second.
 static void draw_weather(GContext *ctx, const Face *f, GPoint center) {
-  int16_t line = line_height();
-  int16_t top = center.y - line - line / 4;
-  weather_draw_icon(ctx, (WeatherCondition)s_weather.condition,
-                    GPoint(center.x, center.y - line * 3 / 4), line * 7 / 10, color_accent(),
-                    color_bg());
-  draw_text_centered(ctx, s_weather_text, temperature_font(), color_fg(), center.x,
-                     top + line, px(f, 56));
+  draw_icon_over_value(ctx, center, draw_condition_icon, s_weather_text, px(f, 56));
 }
 
 // The temperature, centered on `center`, in a Gothic font of `font_size`.
 static void draw_temperature(GContext *ctx, GPoint center, int16_t font_size) {
   const char *text = s_weather_text;
-  GFont text_font = gothic(font_size, true);
-  draw_text_at(ctx, text, text_font, font_size, color_fg(),
-               center.x - text_ink_width(text, text_font, font_size) / 2,
-               row_top(center.y, font_size));
+  SizedFont font = gothic(font_size, true);
+  draw_text_at(ctx, text, font, color_fg(), center.x - text_ink_width(text, font) / 2,
+               row_top(center.y, font.size));
 }
 
 // Icon and when it starts ("5h", or a weekday a day or more ahead). Just the
@@ -681,12 +680,11 @@ static void draw_temp_forecast_line(GContext *ctx, const Face *f, GPoint center)
   }
   // The temperature matches the forecast's size so the line reads evenly.
   const char *text = s_weather_text;
-  GFont text_font = gothic(it.font_size, true);
-  int16_t temp_w = text_ink_width(text, text_font, it.font_size);
+  SizedFont font = gothic(it.font.size, true);
+  int16_t temp_w = text_ink_width(text, font);
   int16_t space = px(f, 8);
   int16_t left = center.x - (temp_w + space + icon_text_width(&it)) / 2;
-  draw_text_at(ctx, text, text_font, it.font_size, color_fg(), left,
-               row_top(center.y, it.font_size));
+  draw_text_at(ctx, text, font, color_fg(), left, row_top(center.y, font.size));
   draw_icon_text(ctx, &it, left + temp_w + space, center.y);
 }
 
@@ -696,29 +694,17 @@ static bool high_low_today(void) {
   return weather_has_high_low(&s_weather, time_start_of_today());
 }
 
-static void fill_triangle(GContext *ctx, GPoint c, int16_t s, bool up, GColor color) {
-  GPoint points[3] = {
-    GPoint(c.x, up ? c.y - s : c.y + s),
-    GPoint(c.x + s, up ? c.y + s / 2 : c.y - s / 2),
-    GPoint(c.x - s, up ? c.y + s / 2 : c.y - s / 2),
-  };
-  GPathInfo info = { .num_points = 3, .points = points };
-  GPath *path = gpath_create(&info);
-  graphics_context_set_fill_color(ctx, color);
-  gpath_draw_filled(ctx, path);
-  gpath_destroy(path);
-}
-
 // An accent triangle pointing up or down, then a temperature, centered on `center`.
 static void draw_arrow_temperature(GContext *ctx, const Face *f, GPoint center, bool up,
                                    const char *text) {
-  int16_t size = line_height();
-  GFont text_font = gothic(size, true);
+  // In percent of the triangle's half width.
+  static const GPoint UP[] = { { 0, -100 }, { 100, 50 }, { -100, 50 } };
+  static const GPoint DOWN[] = { { 0, 100 }, { 100, -50 }, { -100, -50 } };
+  SizedFont font = value_font();
   int16_t s = px(f, 4), gap = px(f, 4);
-  int16_t left = center.x - (2 * s + gap + text_ink_width(text, text_font, size)) / 2;
-  fill_triangle(ctx, GPoint(left + s, center.y), s, up, color_accent());
-  draw_text_at(ctx, text, text_font, size, color_fg(), left + 2 * s + gap,
-               row_top(center.y, size));
+  int16_t left = center.x - (2 * s + gap + text_ink_width(text, font)) / 2;
+  icon_fill_shape(ctx, GPoint(left + s, center.y), s, up ? UP : DOWN, 3, color_accent());
+  draw_text_at(ctx, text, font, color_fg(), left + 2 * s + gap, row_top(center.y, font.size));
 }
 
 // Today's high over today's low.
@@ -731,21 +717,15 @@ static void draw_high_low(GContext *ctx, const Face *f, GPoint center) {
   draw_arrow_temperature(ctx, f, GPoint(center.x, center.y + line / 2 + 2), false, s_low_text);
 }
 
-// The weather slot with "high / low" small and gray under it; the plain weather
-// slot when today's high and low aren't known.
-// The size of small secondary text, such as "14° / 7°" under the weather.
-static int16_t small_font_size(void) {
-  return s_large_screen ? 18 : 14;
-}
-
 // Small gray text centered on (`center_x`, `y`).
 static void draw_small_centered(GContext *ctx, const char *text, int16_t center_x, int16_t y) {
-  int16_t size = small_font_size();
-  GFont small = gothic(size, false);
-  draw_text_at(ctx, text, small, size, color_secondary(),
-               center_x - text_ink_width(text, small, size) / 2, row_top(y, size));
+  SizedFont font = small_font();
+  draw_text_at(ctx, text, font, color_secondary(), center_x - text_ink_width(text, font) / 2,
+               row_top(y, font.size));
 }
 
+// The weather slot with "high / low" small and gray under it; the plain weather
+// slot when today's high and low aren't known.
 static void draw_weather_high_low(GContext *ctx, const Face *f, GPoint center) {
   if (!high_low_today()) {
     draw_weather(ctx, f, center);
@@ -779,33 +759,33 @@ static void draw_temp_high_low_line(GContext *ctx, const Face *f, GPoint center)
     draw_temperature(ctx, center, line);
     return;
   }
-  int16_t size = forecast_font_size(), small = 14;
-  GFont temp_font = gothic(size, true), small_font = gothic(small, false);
-  int16_t temp_w = text_ink_width(s_weather_text, temp_font, size);
-  int16_t high_w = text_ink_width(s_high_text, small_font, small);
-  int16_t low_w = text_ink_width(s_low_text, small_font, small);
+  SizedFont temp = gothic(forecast_font_size(), true), small = gothic(14, false);
+  int16_t temp_w = text_ink_width(s_weather_text, temp);
+  int16_t high_w = text_ink_width(s_high_text, small);
+  int16_t low_w = text_ink_width(s_low_text, small);
   int16_t stack_w = high_w > low_w ? high_w : low_w;
   int16_t space = px(f, 6);
   int16_t left = center.x - (temp_w + space + stack_w) / 2;
-  draw_text_at(ctx, s_weather_text, temp_font, size, color_fg(), left, row_top(center.y, size));
+  draw_text_at(ctx, s_weather_text, temp, color_fg(), left, row_top(center.y, temp.size));
   // High and low share the temperature's height: one above its middle, one below.
-  int16_t half_gap = cap_height(size) / 2 - cap_height(small) / 2 + 1;
+  int16_t small_cap = cap_height(small.size);
+  int16_t half_gap = cap_height(temp.size) / 2 - small_cap / 2 + 1;
   int16_t stack_left = left + temp_w + space;
-  draw_text_at(ctx, s_high_text, small_font, small, color_secondary(), stack_left,
-               row_top(center.y - cap_height(small) / 2 - half_gap / 2, small));
-  draw_text_at(ctx, s_low_text, small_font, small, color_secondary(), stack_left,
-               row_top(center.y + cap_height(small) / 2 + half_gap / 2 + 1, small));
+  draw_text_at(ctx, s_high_text, small, color_secondary(), stack_left,
+               row_top(center.y - small_cap / 2 - half_gap / 2, small.size));
+  draw_text_at(ctx, s_low_text, small, color_secondary(), stack_left,
+               row_top(center.y + small_cap / 2 + half_gap / 2 + 1, small.size));
 }
 
 // --- From the Pebble app
 
 // `text` on one line centered on (`center_x`, `y`), cut short with an ellipsis
 // if it is wider than `width`.
-static void draw_line_centered(GContext *ctx, const char *text, GFont text_font, int16_t font_size,
-                               GColor color, int16_t center_x, int16_t y, int16_t width) {
+static void draw_line_centered(GContext *ctx, const char *text, SizedFont font, GColor color,
+                               int16_t center_x, int16_t y, int16_t width) {
   graphics_context_set_text_color(ctx, color);
-  graphics_draw_text(ctx, text, text_font,
-                     GRect(center_x - width / 2, row_top(y, font_size), width, font_size * 4 / 3),
+  graphics_draw_text(ctx, text, font.font,
+                     GRect(center_x - width / 2, row_top(y, font.size), width, font.size * 4 / 3),
                      GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, NULL);
 }
 
@@ -825,31 +805,15 @@ static void draw_app_item(GContext *ctx, int index, GPoint center, int16_t width
   if (icon) {
     app_item_draw_icon(ctx, index, GPoint(center.x - icon_size.w / 2, top), color_accent());
   } else if (text[0]) {
-    draw_line_centered(ctx, text, gothic(line, true), line, color_fg(), center.x,
-                       top + main_h / 2, width);
+    draw_line_centered(ctx, text, value_font(), color_fg(), center.x, top + main_h / 2, width);
   }
   if (caption[0]) {
-    draw_line_centered(ctx, caption, gothic(small, false), small, color_secondary(), center.x,
+    draw_line_centered(ctx, caption, small_font(), color_secondary(), center.x,
                        top + main_h + gap + caption_h / 2, width);
   }
 }
 
 // --- Health
-
-// An icon on the first line and a number on the second, like the weather slot.
-static void draw_icon_over_number(GContext *ctx, const Face *f, GPoint center,
-                                  void (*draw_icon)(GContext *, GPoint, int16_t, GColor, GColor),
-                                  const char *text) {
-  if (!text[0]) {
-    return;
-  }
-  int16_t line = line_height();
-  int16_t top = center.y - line - line / 4;
-  draw_icon(ctx, GPoint(center.x, center.y - line * 3 / 4), line * 7 / 10, color_accent(),
-            color_bg());
-  draw_text_centered(ctx, text, font(FONT_KEY_GOTHIC_18_BOLD, FONT_KEY_GOTHIC_24_BOLD), color_fg(),
-                     center.x, top + line, px(f, 64));
-}
 
 // Today's steps, or nothing where Pebble Health has no data.
 static void update_steps_text(void) {
@@ -921,10 +885,10 @@ static void draw_slot(GContext *ctx, const Face *f, SlotKind kind, GPoint center
       draw_temp_forecast_line(ctx, f, center);
       break;
     case SLOT_STEPS:
-      draw_icon_over_number(ctx, f, center, icon_draw_steps, s_steps_text);
+      draw_icon_over_value(ctx, center, icon_draw_steps, s_steps_text, px(f, 64));
       break;
     case SLOT_HEART_RATE:
-      draw_icon_over_number(ctx, f, center, icon_draw_heart, s_heart_text);
+      draw_icon_over_value(ctx, center, icon_draw_heart, s_heart_text, px(f, 64));
       break;
     case SLOT_HIGH_LOW:
       draw_high_low(ctx, f, center);
@@ -1048,26 +1012,13 @@ static void update_forecast_text(void) {
   }
 }
 
-// Ask the phone for a new reading when one is due, the phone is connected and
-// weather updates aren't paused at this hour.
+// Ask the phone for a new reading when one is due (see weather.h), a slot shows
+// weather, the phone is connected and weather updates aren't paused at this hour.
 static void maybe_request_weather(void) {
-  time_t now = time(NULL);
-  if (!settings_uses_weather(&s_settings) ||
-      settings_weather_paused(&s_settings, s_now.tm_hour) ||
-      !weather_needs_update(&s_weather, now) ||
-      (now >= s_last_weather_request && now - s_last_weather_request < WEATHER_RETRY_S) ||
-      (s_weather_none_at && now >= s_weather_none_at &&
-       now - s_weather_none_at < WEATHER_NONE_RETRY_S) ||
-      !connection_service_peek_pebble_app_connection()) {
-    return;
-  }
-  DictionaryIterator *iter;
-  if (app_message_outbox_begin(&iter) != APP_MSG_OK) {
-    return;
-  }
-  dict_write_uint8(iter, MESSAGE_KEY_WEATHER_REQUEST, 1);
-  if (app_message_outbox_send() == APP_MSG_OK) {
-    s_last_weather_request = now;
+  if (settings_uses_weather(&s_settings) &&
+      !settings_weather_paused(&s_settings, s_now.tm_hour) &&
+      connection_service_peek_pebble_app_connection()) {
+    weather_request_if_due(&s_weather, time(NULL));
   }
 }
 
@@ -1255,43 +1206,11 @@ typedef struct {
   uint8_t *field;
 } SettingField;
 
-// A weather reading from the phone, or word that it has none: then the
-// weather slots stay empty instead of showing an old reading.
+// A weather reading from the phone, or word that it has none (see weather.h).
 static bool receive_weather(DictionaryIterator *iter) {
-  if (dict_find(iter, MESSAGE_KEY_WEATHER_NONE)) {
-    s_weather = (WeatherReading){ 0 };
-    s_weather_none_at = time(NULL);
-    weather_save(&s_weather);
-    update_weather_text();
-    update_forecast_text();
-    return true;
-  }
-  Tuple *temp = dict_find(iter, MESSAGE_KEY_WEATHER_TEMP);
-  Tuple *condition = dict_find(iter, MESSAGE_KEY_WEATHER_CONDITION);
-  if (!temp || !condition) {
+  if (!weather_receive(iter, &s_weather, time(NULL))) {
     return false;
   }
-  Tuple *next = dict_find(iter, MESSAGE_KEY_WEATHER_NEXT_CONDITION);
-  Tuple *next_time = dict_find(iter, MESSAGE_KEY_WEATHER_NEXT_TIME);
-  int32_t cond = condition->value->int32;
-  int32_t next_cond = next ? next->value->int32 : WEATHER_UNKNOWN;
-  s_weather = (WeatherReading){
-    .temp_c10 = (int16_t)temp->value->int32,
-    .condition = cond >= 0 && cond < WEATHER_CONDITION_COUNT ? cond : WEATHER_UNKNOWN,
-    .next_condition = weather_is_bad(next_cond) && next_time ? next_cond : WEATHER_UNKNOWN,
-    .updated = (int32_t)time(NULL),
-    .next_time = next_time ? next_time->value->int32 : 0,
-  };
-  s_weather_none_at = 0;
-  Tuple *high = dict_find(iter, MESSAGE_KEY_WEATHER_HIGH);
-  Tuple *low = dict_find(iter, MESSAGE_KEY_WEATHER_LOW);
-  Tuple *day = dict_find(iter, MESSAGE_KEY_WEATHER_DAY);
-  if (high && low && day) {
-    s_weather.high_c10 = (int16_t)high->value->int32;
-    s_weather.low_c10 = (int16_t)low->value->int32;
-    s_weather.day = day->value->int32;
-  }
-  weather_save(&s_weather);
   update_weather_text();
   update_forecast_text();
   return true;
@@ -1364,15 +1283,12 @@ static void window_unload(Window *window) {
 
 static void init(void) {
   settings_load(&s_settings);
-  weather_load(&s_weather);
+  weather_init(&s_weather, time(NULL));
   app_items_load();
   update_weather_text();
   refresh_time();
   update_forecast_text();
   update_health_text();
-  // The phone fetches weather itself when the face starts, so the watch's
-  // first request waits for the retry interval.
-  s_last_weather_request = time(NULL);
 
   s_window = window_create();
   window_set_window_handlers(s_window, (WindowHandlers){

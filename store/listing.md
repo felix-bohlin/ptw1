@@ -25,8 +25,8 @@ Pick what goes at 3, 6 and 9 o'clock:
 - Weather: condition icon and temperature, the same as in the watch's Weather app
 - Today's high and low, alone or with the temperature
 - Next rain or snow: when it starts ("25m", "5h", or the weekday), as the Weather app shows it:
-  on its hourly dial for the next 11 hours, then in its forecast for the coming days, up to a
-  week ahead
+  on its hourly dial for the next 11 hours, then in its forecast for the coming days, up to six
+  days ahead
 - Temperature with the next rain or snow, stacked or in a row
 - Steps and heart rate from Pebble Health
 - Readings from the Pebble app's complications: your phone's battery, your next calendar event,
@@ -53,7 +53,8 @@ First release.
 - **Location**: the Pebble app's weather is for its own weather locations and is read from the
   Pebble app on your phone; nothing is sent anywhere for it. If you choose MET Norway's weather
   instead, your location is sent only to MET Norway (api.met.no), rounded to about 1 km. Not used
-  when no complication shows weather, or when you set a city and it is found. MET Norway keeps
+  when no complication shows weather, or when you set a city, unless no place by that name is
+  found. MET Norway keeps
   your phone's IP address and the coordinates in its access logs, stored in Oslo, Norway;
   see its privacy policy: https://www.met.no/en/About-us/privacy
 - **Internet**: only if you choose MET Norway's weather: api.met.no (weather) and

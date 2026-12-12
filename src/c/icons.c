@@ -14,7 +14,7 @@ void icon_fill_shape(GContext *ctx, GPoint c, int16_t half, const GPoint *shape,
   gpath_draw_filled(ctx, &path);
 }
 
-GPoint icon_toward(GPoint from, int32_t angle, int32_t dist) {
+GPoint point_toward(GPoint from, int32_t angle, int32_t dist) {
   return GPoint(from.x + (int16_t)(sin_lookup(angle) * dist / TRIG_MAX_RATIO),
                 from.y - (int16_t)(cos_lookup(angle) * dist / TRIG_MAX_RATIO));
 }
