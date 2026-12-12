@@ -37,6 +37,17 @@
 // The hands are a thin stem out to this distance from the center, then thick.
 #define HAND_BODY_START 14
 #define HUB_RADIUS 4
+// A background-colored gap this wide around each hand's body, so the hand stands
+// clear of whatever it crosses: ticks, slot text, the hand under it.
+#define HAND_GAP 2
+// The second hand's counterweight: this far behind the hub.
+#define SECOND_TAIL 19
+// When the face opens, the hands wind forward this many seconds into the time.
+#define WIND_SECONDS 3600
+#define WIND_MS 700
+// The second hand grows out of the hub as it appears, and draws back in.
+#define SECONDS_GROW_MS 250
+#define SECONDS_SHRINK_MS 200
 // Minimum time between weather requests, so a phone that doesn't answer isn't
 // asked every minute.
 #define WEATHER_RETRY_S (5 * 60)
@@ -53,6 +64,11 @@ static Layer *s_canvas;
 static Settings s_settings;
 static struct tm s_now;
 static bool s_show_seconds;  // the second hand: backlight on, or a wrist flick
+static int32_t s_seconds_scale;  // the second hand's length as drawn, in thousandths
+static Animation *s_seconds_anim;
+static int32_t s_seconds_from, s_seconds_to;
+static Animation *s_wind;        // the opening wind, while it runs
+static int32_t s_wind_behind;    // seconds the hands are still behind during it
 static bool s_backlight_on;
 static bool s_flicked;       // a wrist flick in the last few seconds
 static AppTimer *s_flick_timer;
@@ -288,8 +304,9 @@ static int32_t minute_length(const Face *f) {
   return nearest - px(f, 2) - px(f, f->style->minute_w) / 2;
 }
 
-// A hand with a thin stem from the hub, then a thick body out to `length`.
-// A hollow hand has a background-colored slot down the middle of its body.
+// A hand with a thin stem from the hub, then a thick body out to `length`, with
+// a gap around the body. A hollow hand has a background-colored slot down the
+// middle of its body.
 static void draw_hand(GContext *ctx, const Face *f, int32_t angle, int32_t length,
                       int16_t body_w, bool hollow, GColor color) {
   int32_t dx, dy;
@@ -298,6 +315,7 @@ static void draw_hand(GContext *ctx, const Face *f, int32_t angle, int32_t lengt
   // Lines have round ends, so the body's line starts half its width further
   // out than where its ink begins.
   int32_t body_from = px(f, HAND_BODY_START) + width / 2;
+  draw_ray(ctx, f->center, dx, dy, body_from, length, width + 2 * px(f, HAND_GAP), color_bg());
   draw_ray(ctx, f->center, dx, dy, 0, body_from, px(f, f->style->stem_w), color);
   draw_ray(ctx, f->center, dx, dy, body_from, length, width, color);
 
@@ -308,24 +326,52 @@ static void draw_hand(GContext *ctx, const Face *f, int32_t angle, int32_t lengt
   }
 }
 
+static void fill_circle(GContext *ctx, GPoint center, int16_t radius, GColor color) {
+  if (radius > 0) {
+    graphics_context_set_fill_color(ctx, color);
+    graphics_fill_circle(ctx, center, radius);
+  }
+}
+
+// The second hand, `s_seconds_scale` of its full size: a thin line with a round
+// counterweight behind the hub and a cap over the hub, with a one-pixel gap
+// around it like the other hands.
+static void draw_second_hand(GContext *ctx, const Face *f, int32_t minute_len) {
+  if (s_seconds_scale <= 0) {
+    return;
+  }
+  int32_t dx, dy;
+  direction(TRIG_MAX_ANGLE * s_now.tm_sec / 60, &dx, &dy);
+  int32_t tip = (minute_len + px(f, 4)) * s_seconds_scale / 1000;
+  int32_t tail = px(f, SECOND_TAIL) * s_seconds_scale / 1000;
+  int16_t width = px(f, f->style->second_w);
+  int16_t weight_r = (int16_t)(px(f, f->style->second_w + 1) * s_seconds_scale / 1000);
+  int16_t cap_r = (int16_t)((px(f, HUB_RADIUS) + 1) * s_seconds_scale / 1000);
+  GPoint weight = along(f->center, dx, dy, -tail);
+
+  draw_ray(ctx, f->center, dx, dy, -tail, tip, width + 2, color_bg());
+  fill_circle(ctx, weight, weight_r + 1, color_bg());
+  draw_ray(ctx, f->center, dx, dy, -tail, tip, width, color_alert());
+  fill_circle(ctx, weight, weight_r, color_alert());
+  fill_circle(ctx, f->center, cap_r, color_alert());
+  fill_circle(ctx, f->center, 1, color_bg());
+}
+
 static void draw_hands(GContext *ctx, const Face *f) {
   const StyleSpec *st = f->style;
   int32_t minute_len = minute_length(f);
 
-  int32_t hour_angle =
-      TRIG_MAX_ANGLE * ((s_now.tm_hour % 12) * 60 + s_now.tm_min) / (12 * 60);
+  // The time the hands show, in seconds on a 12-hour dial: behind the real time
+  // while they wind in.
+  int32_t secs = (s_now.tm_hour % 12) * 3600 + s_now.tm_min * 60 + s_now.tm_sec;
+  secs = (secs - s_wind_behind + 12 * 3600) % (12 * 3600);
+
+  int32_t hour_angle = TRIG_MAX_ANGLE * (secs / 60) / (12 * 60);
   draw_hand(ctx, f, hour_angle, minute_len * 66 / 100, st->hour_w, st->hour_hollow,
             color_fg());
 
-  int32_t minute_angle = TRIG_MAX_ANGLE * (s_now.tm_min * 60 + s_now.tm_sec) / 3600;
+  int32_t minute_angle = TRIG_MAX_ANGLE * (secs % 3600) / 3600;
   draw_hand(ctx, f, minute_angle, minute_len, st->minute_w, false, color_accent());
-
-  if (s_show_seconds) {
-    int32_t dx, dy;
-    direction(TRIG_MAX_ANGLE * s_now.tm_sec / 60, &dx, &dy);
-    draw_ray(ctx, f->center, dx, dy, -px(f, 16), minute_len + px(f, 4),
-             px(f, st->second_w), color_alert());
-  }
 
   // Hub ring.
   int16_t hub = px(f, HUB_RADIUS);
@@ -334,6 +380,8 @@ static void draw_hands(GContext *ctx, const Face *f) {
   graphics_context_set_stroke_color(ctx, color_fg());
   graphics_context_set_stroke_width(ctx, px(f, 2));
   graphics_draw_circle(ctx, f->center, hub);
+
+  draw_second_hand(ctx, f, minute_len);
 }
 
 // ---------------------------------------------------------------------------
@@ -363,7 +411,7 @@ static void draw_date(GContext *ctx, const Face *f, GPoint center) {
   int16_t width = px(f, 56);
   draw_text_centered(ctx, s_weekday, font(FONT_KEY_GOTHIC_18_BOLD, FONT_KEY_GOTHIC_24_BOLD),
                      color_accent(), center.x, top, width);
-  draw_text_centered(ctx, s_day, font(FONT_KEY_GOTHIC_18, FONT_KEY_GOTHIC_24),
+  draw_text_centered(ctx, s_day, font(FONT_KEY_GOTHIC_18_BOLD, FONT_KEY_GOTHIC_24_BOLD),
                      color_fg(), center.x, top + line, width);
 }
 
@@ -403,7 +451,7 @@ static void draw_battery(GContext *ctx, const Face *f, GPoint center) {
   int16_t body_w = px(f, 24), body_h = px(f, 12), gap = px(f, 2);
   GRect body = GRect(center.x - (body_w + px(f, 3)) / 2, center.y - body_h - gap, body_w, body_h);
   draw_battery_icon(ctx, body, px(f, 3), percent, color);
-  draw_text_centered(ctx, s_battery_text, font(FONT_KEY_GOTHIC_14, FONT_KEY_GOTHIC_18),
+  draw_text_centered(ctx, s_battery_text, font(FONT_KEY_GOTHIC_14_BOLD, FONT_KEY_GOTHIC_18_BOLD),
                      color, center.x, center.y - gap, px(f, 56));
 }
 
@@ -545,6 +593,8 @@ static int16_t cap_height(int16_t font_size) {
   return font_size * 3 / 5;
 }
 
+// Values (the date, temperatures, numbers) are bold, so their strokes hold their
+// own next to the hands; small gray secondary text stays regular.
 static GFont gothic(int16_t font_size, bool bold) {
   switch (font_size) {
     case 14: return fonts_get_system_font(bold ? FONT_KEY_GOTHIC_14_BOLD : FONT_KEY_GOTHIC_14);
@@ -572,7 +622,7 @@ static bool forecast_icon_text(IconText *it) {
 }
 
 static GFont temperature_font(void) {
-  return gothic(line_height(), false);
+  return gothic(line_height(), true);
 }
 
 // Condition icon on the first line, temperature on the second.
@@ -589,7 +639,7 @@ static void draw_weather(GContext *ctx, const Face *f, GPoint center) {
 // The temperature, centered on `center`, in a Gothic font of `font_size`.
 static void draw_temperature(GContext *ctx, GPoint center, int16_t font_size) {
   const char *text = s_weather_text;
-  GFont text_font = gothic(font_size, false);
+  GFont text_font = gothic(font_size, true);
   draw_text_at(ctx, text, text_font, font_size, color_fg(),
                center.x - text_ink_width(text, text_font, font_size) / 2,
                row_top(center.y, font_size));
@@ -631,7 +681,7 @@ static void draw_temp_forecast_line(GContext *ctx, const Face *f, GPoint center)
   }
   // The temperature matches the forecast's size so the line reads evenly.
   const char *text = s_weather_text;
-  GFont text_font = gothic(it.font_size, false);
+  GFont text_font = gothic(it.font_size, true);
   int16_t temp_w = text_ink_width(text, text_font, it.font_size);
   int16_t space = px(f, 8);
   int16_t left = center.x - (temp_w + space + icon_text_width(&it)) / 2;
@@ -663,7 +713,7 @@ static void fill_triangle(GContext *ctx, GPoint c, int16_t s, bool up, GColor co
 static void draw_arrow_temperature(GContext *ctx, const Face *f, GPoint center, bool up,
                                    const char *text) {
   int16_t size = line_height();
-  GFont text_font = gothic(size, false);
+  GFont text_font = gothic(size, true);
   int16_t s = px(f, 4), gap = px(f, 4);
   int16_t left = center.x - (2 * s + gap + text_ink_width(text, text_font, size)) / 2;
   fill_triangle(ctx, GPoint(left + s, center.y), s, up, color_accent());
@@ -730,7 +780,7 @@ static void draw_temp_high_low_line(GContext *ctx, const Face *f, GPoint center)
     return;
   }
   int16_t size = forecast_font_size(), small = 14;
-  GFont temp_font = gothic(size, false), small_font = gothic(small, false);
+  GFont temp_font = gothic(size, true), small_font = gothic(small, false);
   int16_t temp_w = text_ink_width(s_weather_text, temp_font, size);
   int16_t high_w = text_ink_width(s_high_text, small_font, small);
   int16_t low_w = text_ink_width(s_low_text, small_font, small);
@@ -775,7 +825,7 @@ static void draw_app_item(GContext *ctx, int index, GPoint center, int16_t width
   if (icon) {
     app_item_draw_icon(ctx, index, GPoint(center.x - icon_size.w / 2, top), color_accent());
   } else if (text[0]) {
-    draw_line_centered(ctx, text, gothic(line, false), line, color_fg(), center.x,
+    draw_line_centered(ctx, text, gothic(line, true), line, color_fg(), center.x,
                        top + main_h / 2, width);
   }
   if (caption[0]) {
@@ -797,7 +847,7 @@ static void draw_icon_over_number(GContext *ctx, const Face *f, GPoint center,
   int16_t top = center.y - line - line / 4;
   draw_icon(ctx, GPoint(center.x, center.y - line * 3 / 4), line * 7 / 10, color_accent(),
             color_bg());
-  draw_text_centered(ctx, text, font(FONT_KEY_GOTHIC_18, FONT_KEY_GOTHIC_24), color_fg(),
+  draw_text_centered(ctx, text, font(FONT_KEY_GOTHIC_18_BOLD, FONT_KEY_GOTHIC_24_BOLD), color_fg(),
                      center.x, top + line, px(f, 64));
 }
 
@@ -1048,6 +1098,80 @@ static void battery_handler(BatteryChargeState state) {
   layer_mark_dirty(s_canvas);
 }
 
+// --- Motion: the second hand growing in and out, and the opening wind
+
+static void seconds_update(Animation *animation, const AnimationProgress progress) {
+  s_seconds_scale = s_seconds_from +
+                    (s_seconds_to - s_seconds_from) * (int32_t)progress / ANIMATION_NORMALIZED_MAX;
+  layer_mark_dirty(s_canvas);
+}
+
+static const AnimationImplementation SECONDS_ANIMATION = { .update = seconds_update };
+
+// A finished or stopped animation is freed by the system right after this.
+static void seconds_stopped(Animation *animation, bool finished, void *context) {
+  if (animation == s_seconds_anim) {
+    s_seconds_anim = NULL;
+  }
+}
+
+// Grows the second hand out of the hub when it should show, or draws it back
+// in, from wherever it is; it stays in while the hands wind in.
+static void animate_second_hand(void) {
+  int32_t target = s_show_seconds && !s_wind ? 1000 : 0;
+  if (s_seconds_anim) {
+    Animation *running = s_seconds_anim;
+    s_seconds_anim = NULL;
+    animation_unschedule(running);
+  }
+  if (s_seconds_scale == target) {
+    return;
+  }
+  Animation *animation = animation_create();
+  if (!animation) {
+    s_seconds_scale = target;
+    layer_mark_dirty(s_canvas);
+    return;
+  }
+  s_seconds_from = s_seconds_scale;
+  s_seconds_to = target;
+  animation_set_duration(animation, target ? SECONDS_GROW_MS : SECONDS_SHRINK_MS);
+  animation_set_curve(animation, target ? AnimationCurveEaseOut : AnimationCurveEaseIn);
+  animation_set_implementation(animation, &SECONDS_ANIMATION);
+  animation_set_handlers(animation, (AnimationHandlers){ .stopped = seconds_stopped }, NULL);
+  s_seconds_anim = animation;
+  animation_schedule(animation);
+}
+
+static void wind_update(Animation *animation, const AnimationProgress progress) {
+  s_wind_behind = WIND_SECONDS - WIND_SECONDS * (int32_t)progress / ANIMATION_NORMALIZED_MAX;
+  layer_mark_dirty(s_canvas);
+}
+
+static const AnimationImplementation WIND_ANIMATION = { .update = wind_update };
+
+static void wind_stopped(Animation *animation, bool finished, void *context) {
+  s_wind = NULL;
+  s_wind_behind = 0;
+  animate_second_hand();
+}
+
+// When the face opens, the hands wind forward an hour into the time, easing
+// out as they arrive, like a watch being set.
+static void start_wind(void) {
+  s_wind = animation_create();
+  if (!s_wind) {
+    animate_second_hand();
+    return;
+  }
+  s_wind_behind = WIND_SECONDS;
+  animation_set_duration(s_wind, WIND_MS);
+  animation_set_curve(s_wind, AnimationCurveEaseOut);
+  animation_set_implementation(s_wind, &WIND_ANIMATION);
+  animation_set_handlers(s_wind, (AnimationHandlers){ .stopped = wind_stopped }, NULL);
+  animation_schedule(s_wind);
+}
+
 // Shows or hides the second hand to match the backlight and a wrist flick.
 static void update_second_hand(void) {
   bool show = s_backlight_on || s_flicked;
@@ -1057,7 +1181,7 @@ static void update_second_hand(void) {
   s_show_seconds = show;
   subscribe_ticks();
   refresh_time();  // the next tick could be up to a minute away
-  layer_mark_dirty(s_canvas);
+  animate_second_hand();
 }
 
 #if defined(HAS_BACKLIGHT_SERVICE)
@@ -1276,6 +1400,8 @@ static void init(void) {
   unobstructed_area_service_subscribe((UnobstructedAreaHandlers){
     .change = unobstructed_change,
   }, NULL);
+
+  start_wind();
 
   // Messages are settings, a weather reading, or a reading from the Pebble app
   // with its icon (up to 32 x 32 pixels at 4 bits each, 512 bytes).

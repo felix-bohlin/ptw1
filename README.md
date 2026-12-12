@@ -5,14 +5,19 @@ An analog watchface for the **Pebble Time 2** and **Pebble Round 2**, built with
 - Tick marks around the edge (optionally with small minute ticks between them), a hollow hour
   hand, an accent-colored minute hand and a hub ring.
   Both hands start as a thin stem from the hub, and the minute hand reaches almost to the ticks.
-- A thin red second hand that appears **only while the backlight is on** (any cause: button,
-  wrist flick or touch) and disappears when the light goes off.
+  Each hand has a thin gap around it, so where it crosses a tick, the text or the other hand it
+  stands clear instead of running into it.
+- A thin red second hand with a round counterweight and a red cap over the hub. It appears
+  **only while the backlight is on** (any cause: button, wrist flick or touch), growing out of
+  the hub, and draws back in when the light goes off.
+- When the face opens, the hands wind forward an hour into the time, slowing as they arrive.
 - Optional **second hand on flick**: a flick of the wrist shows the second hand for 5 seconds
   even when the backlight stays off, as in daylight. Off by default.
 - Three optional complication slots at 3, 6 and 9 o'clock: date, watch battery, weather,
   temperature, the next rain or snow, today's high and low, steps, heart rate, or readings you
   pick in the Pebble app. The weather is the same as in the watch's Weather app, or MET Norway's if you
-  prefer.
+  prefer. Values (the date, temperatures, numbers) are bold, so they hold their own next to the
+  hands; small gray secondary text is regular.
 - Small corner icons: a moon during Quiet Time (top left), a battery when it runs low (top right)
   and a crossed-out Bluetooth symbol when the phone is disconnected (bottom left, off by
   default), with an optional buzz on disconnect.

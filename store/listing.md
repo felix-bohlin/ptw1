@@ -14,8 +14,9 @@ A clean analog face with weather, the next rain, steps and heart rate.
 ## Description
 
 PTW1 is a classic analog watchface for the Pebble Time 2 and Pebble Round 2: white hour ticks, a
-hollow hour hand, a minute hand in your accent color and a thin red second hand that shows only
-while the backlight is on.
+hollow hour hand, a minute hand in your accent color and a thin red second hand with a
+counterweight that grows out of the hub while the backlight is on. When the face opens, the hands
+wind forward into the time.
 
 Pick what goes at 3, 6 and 9 o'clock:
 
