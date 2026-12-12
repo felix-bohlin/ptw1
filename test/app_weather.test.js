@@ -455,7 +455,7 @@ test('the settings page says what the Pebble app\'s weather is doing', () => {
   assert.match(p.settingsLine(), /^Waiting for the Pebble app's weather/);
   p.plugin().request.onData({ instances: [place({ temp: 4, code: 'light_snow' })] });
   assert.match(p.settingsLine(),
-    /^Showing the Pebble app's weather for Stockholm\. At \d\d:\d\d it said: light_snow, 4°C\. Next bad weather: snow now\.$/);
+    /^Showing the Pebble app's weather for Stockholm\. At \d\d:\d\d it said: light_snow, 4°C\. Next rain or snow: snow now\.$/);
   p.plugin().request.onError({ code: 'PERMISSION_DENIED' });
   assert.equal(p.settingsLine(), "No weather on the watch: the Pebble app hasn't allowed PTW1 to read it.");
 });
@@ -484,5 +484,5 @@ test('the settings page lists the coming days the Pebble app gave', () => {
     days: [[at(13, 12), 'light_snow'], [at(14, 12), 'cloudy']], used: true, paused: false
   };
   const page = decodeURIComponent(config.url(settings, null, status)).replace(/&#39;/g, "'");
-  assert.match(page, /At 00:46 it said: Partly cloudy, -1°C; coming days: Sun light snow, Mon cloudy\. Next bad weather: snow tomorrow at 06:00\./);
+  assert.match(page, /At 00:46 it said: Partly cloudy, -1°C; coming days: Sun light snow, Mon cloudy\. Next rain or snow: snow tomorrow at 06:00\./);
 });

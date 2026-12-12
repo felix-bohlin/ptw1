@@ -9,9 +9,9 @@ An analog watchface for the **Pebble Time 2** and **Pebble Round 2**, built with
   wrist flick or touch) and disappears when the light goes off.
 - Optional **second hand on flick**: a flick of the wrist shows the second hand for 5 seconds
   even when the backlight stays off, as in daylight. Off by default.
-- Three optional complication slots at 3, 6 and 9 o'clock: date, battery, weather, temperature,
-  the next bad weather, today's high and low, steps, heart rate, or readings you pick in the
-  Pebble app. The weather is the same as in the watch's Weather app, or MET Norway's if you
+- Three optional complication slots at 3, 6 and 9 o'clock: date, watch battery, weather,
+  temperature, the next rain or snow, today's high and low, steps, heart rate, or readings you
+  pick in the Pebble app. The weather is the same as in the watch's Weather app, or MET Norway's if you
   prefer.
 - Small corner icons: a moon during Quiet Time (top left), a battery when it runs low (top right)
   and a crossed-out Bluetooth symbol when the phone is disconnected (bottom left, off by
@@ -28,7 +28,7 @@ An analog watchface for the **Pebble Time 2** and **Pebble Round 2**, built with
 | Second hand on flick | Yes, No | No |
 | Accent color | 12 colors from the Pebble palette | Picton Blue |
 | Background | Dark, Light | Dark |
-| 3 / 6 / 9 o'clock slot | Empty, Date, Battery, Weather icon + temp, Temperature, Next bad weather, Temp over bad weather, Temp beside bad weather, Steps, Heart rate, High and low today, Weather icon + temp + high/low, Temp over high/low, Temp beside high/low, From the Pebble app | Date / Temp over bad weather / Empty |
+| 3 / 6 / 9 o'clock slot | Empty; Date and watch: Date, Watch battery; Weather: Weather, Weather + high/low, Temperature, High/low today, Temp + high/low (stacked), Temp + high/low (in a row), Next rain or snow, Temp + next rain/snow (stacked), Temp + next rain/snow (in a row); Health: Steps, Heart rate; Pebble app: Pebble app complication | Date / Temp + next rain/snow (stacked) / Empty |
 | Quiet Time icon | Yes, No | Yes |
 | Low battery icon | Yes, No | Yes |
 | Low battery at or below | 5–50 % | 20 % |
@@ -45,14 +45,14 @@ An analog watchface for the **Pebble Time 2** and **Pebble Round 2**, built with
 - **Date** shows the weekday in the accent color and the day of the month below it, for example
   `WED 28`. The weekday follows the watch's language (for example `ONS 28` in Swedish), which
   needs that language pack installed on the watch.
-- **Battery** shows a battery icon and the percentage, in the accent color, red at 10 % or below.
-- **High and low today** shows today's highest temperature beside an up arrow, over the lowest
+- **Watch battery** shows a battery icon and the percentage, in the accent color, red at 10 % or below.
+- **High/low today** shows today's highest temperature beside an up arrow, over the lowest
   beside a down arrow.
-- **Weather icon + temp + high/low** is the weather slot with today's high and low in a small,
+- **Weather + high/low** is the weather slot with today's high and low in a small,
   gray line under it, for example `14° / 7°`.
-- **Temp over high/low** shows the temperature with today's high and low under it in a small gray
-  line (`14° / 7°`). **Temp beside high/low** puts the high over the low, small and gray, beside
-  the temperature. Both show the temperature alone until today's high and low are known.
+- **Temp + high/low (stacked)** shows the temperature with today's high and low under it in a
+  small gray line (`14° / 7°`). **Temp + high/low (in a row)** puts the high over the low, small
+  and gray, beside the temperature. Both show the temperature alone until today's high and low are known.
 - **Steps** shows a shoe-print icon over today's step count from Pebble Health.
 - **Heart rate** shows a heart over the latest heart rate from Pebble Health. It stays empty when
   there is no reading from the last 15 minutes, for example when the watch is off the wrist or has
@@ -75,20 +75,20 @@ the icons move in to clear them.
 - **Weather** shows a condition icon (clear, partly cloudy, cloudy, fog, rain, snow, thunder; day
   and night variants) over the current temperature. See below.
 - **Temperature** shows just the current temperature.
-- **Next bad weather** shows when the next rain, snow or thunder starts, with its icon: minutes
+- **Next rain or snow** shows when the next rain, snow or thunder starts, with its icon: minutes
   ahead to the nearest five (`25m`) within the hour, then hours (`5h`), or the weekday (`FRI`, in
   the watch's language) when it is a day or more away. Only the icon while it is happening, and
   nothing when none is forecast within a week. Fog and clouds don't count; sleet counts as rain.
   Which forecasts count depends on where the weather comes from; see [Weather](#weather).
-- **Temp over bad weather** and **Temp beside bad weather** show the temperature and the forecast
+- **Temp + next rain/snow (stacked)** and **(in a row)** show the temperature and the forecast
   stacked or on one line.
   With nothing forecast, the temperature is shown alone.
 
-### From the Pebble app
+### Pebble app complication
 
 The Pebble app keeps one list of the readings you want watchfaces to show, under
 **Complications**: the weather, your phone's battery, your next calendar event, and anything else
-an installed plugin offers. A slot set to **From the Pebble app** shows a reading from that list:
+an installed plugin offers. A slot set to **Pebble app complication** shows a reading from that list:
 the first such slot (clockwise from 3 o'clock) the first reading, the next slot the second, and
 so on. Readings the watch can't show (one that is only a time stamp, say, or from a plugin that
 isn't installed) are skipped.
@@ -118,7 +118,7 @@ The phone gets the weather and sends it to the watch. **Weather from** picks whe
 - The temperature, condition, and today's high and low are the Weather app's. They arrive in the
   unit the Pebble app is set to and are converted to PTW1's. Between the sunset and sunrise the
   Pebble app gives, clear and partly cloudy skies get their night icons.
-- **Next bad weather** follows the Weather app, which shows the current condition, an hourly
+- **Next rain or snow** follows the Weather app, which shows the current condition, an hourly
   dial with this hour and the next 11, and a forecast for each day from tomorrow on. It is rain
   or snow now if the current condition is rain or snow; otherwise the first rainy or snowy hour
   in the next 11 hours, as on the dial; otherwise the first day from tomorrow, up to a week
@@ -127,7 +127,7 @@ The phone gets the weather and sends it to the watch. **Weather from** picks whe
   when the rain or snow starts that day, from its first rainy or snowy hour; without one, noon.
   The Pebble app's conditions have no thunder or fog.
 - The settings page shows what the Pebble app last said: the condition and temperature, the
-  coming days' forecasts and the next bad weather the watch got from them.
+  coming days' forecasts and the next rain or snow the watch got from them.
 - The phone passes the weather on whenever the Pebble app's changes, as well as when the watch
   asks.
 - It needs the Pebble app's **plugins**, a preview that is off until you turn it on in the

@@ -1,12 +1,12 @@
 // Readings from the Pebble app's Complications list, for the slots set to
-// "From the Pebble app".
+// "Pebble app complication".
 //
 // The Pebble app keeps one list of the readings the user wants watchfaces to
 // show (`preferences/complications`), and plugins serve the readings
 // themselves: the weather, the phone's battery, the next calendar event and so
 // on. This reads the list, takes the first readings the watch can show (one
 // with an icon, a short text or a number), and sends each to the watch as it
-// changes. The first slot set to "From the Pebble app" (clockwise from 3
+// changes. The first slot set to "Pebble app complication" (clockwise from 3
 // o'clock) shows the first of them, the next slot the second, and so on.
 //
 // Needs the Pebble app's plugin API (Pebble.subscribeToSource), a preview that

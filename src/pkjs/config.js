@@ -29,22 +29,24 @@ var ACCENTS = [
 ];
 
 // Values match SlotKind in src/c/settings.h.
+// In the order the menu shows them, in groups; the values are what the watch
+// stores (SlotKind in settings.h), so they never change.
 var SLOT_KINDS = [
   { value: 0, label: 'Empty' },
-  { value: 1, label: 'Date' },
-  { value: 2, label: 'Battery' },
-  { value: 3, label: 'Weather icon + temp' },
-  { value: 4, label: 'Temperature' },
-  { value: 5, label: 'Next bad weather' },
-  { value: 6, label: 'Temp over bad weather' },
-  { value: 7, label: 'Temp beside bad weather' },
-  { value: 8, label: 'Steps' },
-  { value: 9, label: 'Heart rate' },
-  { value: 10, label: 'High and low today' },
-  { value: 11, label: 'Weather icon + temp + high/low' },
-  { value: 12, label: 'Temp over high/low' },
-  { value: 13, label: 'Temp beside high/low' },
-  { value: 14, label: 'From the Pebble app' }
+  { value: 1, label: 'Date', group: 'Date and watch' },
+  { value: 2, label: 'Watch battery', group: 'Date and watch' },
+  { value: 3, label: 'Weather', group: 'Weather' },
+  { value: 11, label: 'Weather + high/low', group: 'Weather' },
+  { value: 4, label: 'Temperature', group: 'Weather' },
+  { value: 10, label: 'High/low today', group: 'Weather' },
+  { value: 12, label: 'Temp + high/low (stacked)', group: 'Weather' },
+  { value: 13, label: 'Temp + high/low (in a row)', group: 'Weather' },
+  { value: 5, label: 'Next rain or snow', group: 'Weather' },
+  { value: 6, label: 'Temp + next rain/snow (stacked)', group: 'Weather' },
+  { value: 7, label: 'Temp + next rain/snow (in a row)', group: 'Weather' },
+  { value: 8, label: 'Steps', group: 'Health' },
+  { value: 9, label: 'Heart rate', group: 'Health' },
+  { value: 14, label: 'Pebble app complication', group: 'Pebble app' }
 ];
 
 var UNITS = [
@@ -95,11 +97,19 @@ function radios(name, options, current) {
   }).join('');
 }
 
+// Options with a `group` go under that heading, in the order given.
 function select(name, options, current) {
-  return '<select name="' + name + '">' + options.map(function (o) {
-    return '<option value="' + o.value + '"' + (o.value === current ? ' selected' : '') + '>' +
+  var html = '<select name="' + name + '">', group;
+  options.forEach(function (o) {
+    if (o.group !== group) {
+      html += (group ? '</optgroup>' : '') +
+        (o.group ? '<optgroup label="' + escapeHtml(o.group) + '">' : '');
+      group = o.group;
+    }
+    html += '<option value="' + o.value + '"' + (o.value === current ? ' selected' : '') + '>' +
       escapeHtml(o.label) + '</option>';
-  }).join('') + '</select>';
+  });
+  return html + (group ? '</optgroup>' : '') + '</select>';
 }
 
 function swatches(current) {
@@ -130,6 +140,8 @@ var CSS =
   '.row>span:first-child{white-space:nowrap;margin-right:12px}' +
   'select{font-size:16px;background:#2a2a2a;color:#eee;border:0;border-radius:8px;padding:6px 8px;' +
   'min-width:0}' +
+  // The slot menus' names are long: below the label, full width, when they don't fit beside it.
+  '.slot{flex-wrap:wrap}.slot select{flex:1 1 auto;max-width:100%}' +
   '.sw{display:inline-block;margin:4px}' +
   '.sw input{display:none}' +
   '.sw span{display:block;width:36px;height:36px;border-radius:50%;border:3px solid transparent}' +
@@ -178,7 +190,7 @@ function clock(t) {
   return pad2(d.getHours()) + ':' + pad2(d.getMinutes());
 }
 
-// When the next bad weather starts, as of `at` (seconds): "now", "at 06:00",
+// When the next rain or snow starts, as of `at` (seconds): "now", "at 06:00",
 // "tomorrow at 06:00" or "on Sunday".
 function when(t, at) {
   if (t <= at) {
@@ -193,7 +205,7 @@ function when(t, at) {
   return days === 1 ? 'tomorrow at ' + clock(t) : 'on ' + WEEKDAYS[then.getDay()];
 }
 
-// What the Pebble app last said, and the next bad weather the watch got from it.
+// What the Pebble app last said, and the next rain or snow the watch got from it.
 function saidNote(status) {
   if (!status.at) {
     return '';
@@ -207,7 +219,7 @@ function saidNote(status) {
   }).join(', ');
   return ' At ' + clock(status.at) + ' it said: ' + escapeHtml(now || '?') +
     (days ? '; coming days: ' + escapeHtml(days) : '') +
-    '. Next bad weather: ' + escapeHtml(next) + '.';
+    '. Next rain or snow: ' + escapeHtml(next) + '.';
 }
 
 // The Pebble app's weather as the page opens (see weatherStatusNow() in index.js).
@@ -268,12 +280,12 @@ function html(s, resolvedCity, weatherStatus) {
     '<div class="note">Used for the minute hand and the weekday.</div></div>' +
     '<h2>Background</h2><div class="card">' + radios('THEME', THEMES, s.THEME) + '</div>' +
     '<h2>Complications</h2><div class="card">' +
-    '<div class="row"><span>3 o\'clock</span>' + select('SLOT3', SLOT_KINDS, s.SLOT3) + '</div>' +
-    '<div class="row"><span>6 o\'clock</span>' + select('SLOT6', SLOT_KINDS, s.SLOT6) + '</div>' +
-    '<div class="row"><span>9 o\'clock</span>' + select('SLOT9', SLOT_KINDS, s.SLOT9) + '</div>' +
+    '<div class="row slot"><span>3 o\'clock</span>' + select('SLOT3', SLOT_KINDS, s.SLOT3) + '</div>' +
+    '<div class="row slot"><span>6 o\'clock</span>' + select('SLOT6', SLOT_KINDS, s.SLOT6) + '</div>' +
+    '<div class="row slot"><span>9 o\'clock</span>' + select('SLOT9', SLOT_KINDS, s.SLOT9) + '</div>' +
     '<div class="note">Steps and heart rate come from Pebble Health. Heart rate shows the ' +
     'latest reading from the last 15 minutes, and stays empty otherwise.</div>' +
-    '<div class="note">From the Pebble app shows the readings you chose under Complications in ' +
+    '<div class="note">Pebble app complication shows the readings you chose under Complications in ' +
     'the Pebble app, in that order: the first slot set to it (clockwise from 3 o\'clock) shows ' +
     'the first reading, the next slot the second. It needs plugins, a preview you turn on in ' +
     'the Pebble app\'s settings.</div>' +
@@ -301,15 +313,15 @@ function html(s, resolvedCity, weatherStatus) {
     'needs plugins, a preview you turn on in the Pebble app\'s settings; until then the ' +
     'weather complications stay empty.</div>' +
     sourceNote(s, weatherStatus) +
-    '<div class="note">Next bad weather follows the Weather app: the rain or snow it shows ' +
+    '<div class="note">Next rain or snow follows the Weather app: the rain or snow it shows ' +
     'now, or else in the next 11 hours on its hourly dial, or else the next day, up to a week ' +
     'ahead, it shows rain or snow for, from that day\'s first rainy or snowy hour.</div></div>' +
     '<div id="source1">' +
     '<div class="row"><span>City</span><input type="text" name="CITY" placeholder="Phone location" value="' +
     escapeHtml(s.CITY) + '"></div>' +
     cityNote(resolvedCity) +
-    '<div class="note">Next bad weather is the next rain, snow or thunder, up to a week ahead, ' +
-    'with at least a 50% chance. In Norway, Sweden and Finland the next two hours come from ' +
+    '<div class="note">Next rain or snow looks up to a week ahead, counts thunder too and needs ' +
+    'at least a 50% chance. In Norway, Sweden and Finland the next two hours come from ' +
     'weather radar. Weather data from MET Norway (CC BY 4.0), fetched at most every 3 hours ' +
     'outside the Nordic countries, as it asks.</div></div>' +
     '<div class="note">It shows the time until it starts ("5h", or the weekday a day or more ' +

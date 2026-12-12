@@ -20,13 +20,13 @@ while the backlight is on.
 Pick what goes at 3, 6 and 9 o'clock:
 
 - Date, in your watch's language
-- Battery level
+- Watch battery level
 - Weather: condition icon and temperature, the same as in the watch's Weather app
 - Today's high and low, alone or with the temperature
-- Next bad weather: when the next rain or snow starts ("25m", "5h", or the weekday), as the
-  Weather app shows it: on its hourly dial for the next 11 hours, then in its forecast for the
-  coming days, up to a week ahead
-- Temperature with the next bad weather, stacked or on one line
+- Next rain or snow: when it starts ("25m", "5h", or the weekday), as the Weather app shows it:
+  on its hourly dial for the next 11 hours, then in its forecast for the coming days, up to a
+  week ahead
+- Temperature with the next rain or snow, stacked or in a row
 - Steps and heart rate from Pebble Health
 - Readings from the Pebble app's complications: your phone's battery, your next calendar event,
   or anything an installed plugin offers
@@ -58,7 +58,7 @@ First release.
 - **Internet**: only if you choose MET Norway's weather: api.met.no (weather) and
   geocoding-api.open-meteo.com (looking up the city you type). The Pebble app's weather and
   readings need no internet from PTW1.
-- **Pebble app readings**: what a "From the Pebble app" slot shows, such as your next calendar
+- **Pebble app readings**: what a Pebble app complication shows, such as your next calendar
   event, goes from the Pebble app to the watch and nowhere else. The Pebble app may ask before
   PTW1 reads it.
 - **Health**: steps and heart rate, read on the watch and never sent anywhere. Only used if you

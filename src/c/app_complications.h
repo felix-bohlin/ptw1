@@ -3,8 +3,8 @@
 #include <pebble.h>
 
 // Readings from the Pebble app's Complications list (its plugin system), sent
-// by the phone in the list's order: the first slot set to "From the Pebble app"
-// shows item 0, the next item 1, and so on.
+// by the phone in the list's order: the first slot set to "Pebble app
+// complication" shows item 0, the next item 1, and so on.
 
 #define APP_ITEM_COUNT 3
 
