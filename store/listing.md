@@ -18,7 +18,7 @@ hollow hour hand, a minute hand in your accent color and a thin red second hand 
 counterweight that grows out of the hub while the backlight is on. When the face opens, the hands
 wind forward into the time.
 
-Pick what goes at 3, 6 and 9 o'clock:
+Pick what goes at 3, 6, 9 and 12 o'clock:
 
 - Date, in your watch's language
 - Watch battery level

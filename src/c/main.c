@@ -1,7 +1,7 @@
 // PTW1 - an analog watchface for Pebble Time 2 and Pebble Round 2.
 //
-// Tick marks around the edge, hour and minute hands, a hub ring, and three
-// optional complication slots at 3, 6 and 9 o'clock. A thin second hand
+// Tick marks around the edge, hour and minute hands, a hub ring, and four
+// optional complication slots at 3, 6, 9 and 12 o'clock. A thin second hand
 // appears while the backlight is on (on platforms that report it) and, if
 // turned on in settings, for a few seconds after a flick of the wrist.
 //
@@ -136,7 +136,7 @@ static int16_t px(const Face *f, int16_t design_px) {
   return (int16_t)(r < 1 ? 1 : r);
 }
 
-// Distance from the center to the middle of the 3, 6 and 9 o'clock slots.
+// Distance from the center to the middle of a slot.
 static int32_t slot_distance(const Face *f) {
   int32_t inside_ticks = f->unit / 2 - px(f, 6) - px(f, f->style->tick_len) - px(f, 8);
   return inside_ticks * 68 / 100;
@@ -873,7 +873,7 @@ static void update_heart_text(void) {
 
 static bool slots_use(SlotKind kind) {
   for (int i = 0; i < SLOT_COUNT; i++) {
-    if (s_settings.slots[i] == kind) {
+    if (settings_slot(&s_settings, i) == kind) {
       return true;
     }
   }
@@ -950,16 +950,26 @@ static void draw_slots(GContext *ctx, const Face *f) {
     [SLOT_3] = GPoint(c.x + d, c.y),
     [SLOT_6] = GPoint(c.x, c.y + d),
     [SLOT_9] = GPoint(c.x - d, c.y),
+    [SLOT_12] = GPoint(c.x, c.y - d),
   };
   // Slots showing the Pebble app's list take its readings in order, clockwise
-  // from 3 o'clock. The 6 o'clock slot has room for longer text between the
-  // ticks than the ones at 3 and 9.
+  // from 3 o'clock. The 6 and 12 o'clock slots have room for longer text
+  // between the ticks than the ones at 3 and 9.
   int app_index = 0;
   for (int i = 0; i < SLOT_COUNT; i++) {
-    if (s_settings.slots[i] == SLOT_APP) {
-      draw_app_item(ctx, app_index++, centers[i], px(f, i == SLOT_6 ? 100 : 60));
+    SlotKind kind = settings_slot(&s_settings, i);
+    if (kind == SLOT_APP) {
+      draw_app_item(ctx, app_index++, centers[i], px(f, i == SLOT_6 || i == SLOT_12 ? 100 : 60));
     } else {
-      draw_slot(ctx, f, s_settings.slots[i], centers[i]);
+      GPoint center = centers[i];
+#if defined(PBL_ROUND)
+      // On a round screen the icons at 12 o'clock would touch the tick above
+      // them, most of all in the tallest slot.
+      if (i == SLOT_12) {
+        center.y += px(f, kind == SLOT_WEATHER_HIGH_LOW ? 9 : 4);
+      }
+#endif
+      draw_slot(ctx, f, kind, center);
     }
   }
 }
@@ -1284,6 +1294,7 @@ static bool receive_settings(DictionaryIterator *iter) {
     { MESSAGE_KEY_SLOT3, &s_settings.slots[SLOT_3] },
     { MESSAGE_KEY_SLOT6, &s_settings.slots[SLOT_6] },
     { MESSAGE_KEY_SLOT9, &s_settings.slots[SLOT_9] },
+    { MESSAGE_KEY_SLOT12, &s_settings.slot_12 },
     { MESSAGE_KEY_BATT_THRESHOLD, &s_settings.battery_threshold },
     { MESSAGE_KEY_UNITS, &s_settings.units },
     { MESSAGE_KEY_WEATHER_PAUSE_START, &s_settings.weather_pause_start },

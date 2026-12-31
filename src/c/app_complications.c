@@ -2,7 +2,7 @@
 
 #include <string.h>
 
-// Persist keys 10 to 18: three per item (its text and icon size, then the two
+// Persist keys 10 to 21: three per item (its text and icon size, then the two
 // halves of its pixels, since one key holds at most 256 bytes).
 #define PERSIST_BASE 10
 #define ICON_MAX 32                              // pixels, each way

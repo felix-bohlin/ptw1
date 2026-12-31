@@ -82,7 +82,8 @@
       "NAP_REQUEST",
       "NAP_STATE",
       "NAP_START",
-      "NAP_ELAPSED"
+      "NAP_ELAPSED",
+      "SLOT12"
     ],
     "resources": {
       "media": [
