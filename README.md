@@ -14,8 +14,8 @@ An analog watchface for the **Pebble Time 2** and **Pebble Round 2**, built with
 - Optional **second hand on flick**: a flick of the wrist shows the second hand for 5 seconds
   even when the backlight stays off, as in daylight. Off by default.
 - Three optional complication slots at 3, 6 and 9 o'clock: date, watch battery, weather,
-  temperature, the next rain or snow, today's high and low, steps, heart rate, or readings you
-  pick in the Pebble app. The weather is the same as in the watch's Weather app, or MET Norway's if you
+  temperature, the next rain or snow, today's high and low, steps, heart rate, how long the
+  baby's nap in [Napper](https://napper.app) has lasted, or readings you pick in the Pebble app. The weather is the same as in the watch's Weather app, or MET Norway's if you
   prefer. Values (the date, temperatures, numbers) are bold, so they hold their own next to the
   hands; small gray secondary text is regular.
 - Small corner icons: a moon during Quiet Time (top left), a battery when it runs low (top right)
@@ -33,7 +33,7 @@ An analog watchface for the **Pebble Time 2** and **Pebble Round 2**, built with
 | Second hand on flick | Yes, No | No |
 | Accent color | 12 colors from the Pebble palette | Picton Blue |
 | Background | Dark, Light | Dark |
-| 3 / 6 / 9 o'clock slot | Empty; Date and watch: Date, Watch battery; Weather: Weather, Weather + high/low, Temperature, High/low today, Temp + high/low (stacked), Temp + high/low (in a row), Next rain or snow, Temp + next rain/snow (stacked), Temp + next rain/snow (in a row); Health: Steps, Heart rate; Pebble app: Pebble app complication | Date / Temp + next rain/snow (stacked) / Empty |
+| 3 / 6 / 9 o'clock slot | Empty; Date and watch: Date, Watch battery; Weather: Weather, Weather + high/low, Temperature, High/low today, Temp + high/low (stacked), Temp + high/low (in a row), Next rain or snow, Temp + next rain/snow (stacked), Temp + next rain/snow (in a row); Health: Steps, Heart rate; Baby: Nap timer (Napper); Pebble app: Pebble app complication | Date / Temp + next rain/snow (stacked) / Empty |
 | Quiet Time icon | Yes, No | Yes |
 | Low battery icon | Yes, No | Yes |
 | Low battery at or below | 5–50 % | 20 % |
@@ -89,6 +89,28 @@ the icons move in to clear them.
 - **Temp + next rain/snow (stacked)** and **(in a row)** show the temperature and the forecast
   stacked or on one line.
   With nothing forecast, the temperature is shown alone.
+
+### Nap timer (Napper)
+
+Shows how long the nap running in the [Napper](https://napper.app) app has lasted, as `0:42` under
+two Zs. A paused nap shows a pause sign and stands still, and pauses don't count toward the time.
+The slot is empty when no nap is running.
+
+- **Sign in** on the settings page, under Napper: enter your Napper email address and press **Send
+  code**. The page closes. When the email comes, open the page again and enter the code. Until
+  then the slot says `Sign in`. With several babies in the account, pick one there.
+- The watch asks the phone to check Napper every 2 minutes, every 10 during Quiet Time, and when
+  the second hand comes on if the last check is over 30 seconds old. So a nap you start or stop shows after a
+  short delay, but the time is right, since it counts from the start Napper has.
+- If Napper hasn't been reached for 10 minutes, the nap may have ended without the watch knowing:
+  the time goes on but turns gray. After 4 hours the slot goes empty. The settings page says what
+  is wrong.
+- **Napper has no public interface.** This uses the private one of its own app, as described by
+  the unofficial [home-assistant-napper](https://github.com/g-nogueira/home-assistant-napper) and
+  [napper-ha](https://github.com/eduardobittencourt/napper-ha). An update of theirs can break it,
+  and their terms may not allow it. PTW1 only reads from it, never adds or changes a log.
+- The sign-in stays in the Pebble app's storage on the phone and is sent only to `api.napper.app`.
+  Sign out on the settings page to remove it.
 
 ### Pebble app complication
 
@@ -195,8 +217,8 @@ The phone gets the weather and sends it to the watch. **Weather from** picks whe
 - If the last reading is more than 3 hours old (or there is none yet), the weather slots are left
   empty. That includes the pause hours: with a pause longer than 3 hours they go empty until it
   ends.
-- The app declares the `Location` permission and Internet access to `api.met.no` and
-  `geocoding-api.open-meteo.com` in `usesPermissions`; the Pebble phone app refuses anything
+- The app declares the `Location` permission and Internet access to `api.met.no`,
+  `geocoding-api.open-meteo.com` and `api.napper.app` (for the nap timer) in `usesPermissions`; the Pebble phone app refuses anything
   else. The Pebble app's weather also needs `Location`. The app declares `Health` too, for the
   steps and heart rate complications.
 
@@ -240,8 +262,10 @@ They feed `src/pkjs/weather.js` recorded MET Norway responses (`test/fixtures/`,
 Nordics, caching, `If-Modified-Since` and the `203` and `429` replies. `src/pkjs/complications.js`
 and `src/pkjs/app_weather.js` are tested against a fake of the Pebble app's plugin API, and so is
 how `src/pkjs/index.js` sends the watch the Pebble app's weather, or word that there is none.
+`test/napper.test.js` tests `src/pkjs/napper.js` against a fake Napper made from the unofficial
+clients' descriptions, not recorded from the real one.
 `test/sync.test.js` checks that the numbers the watch and the phone send each other (slot kinds,
-which of them show weather, weather conditions) mean the same in `src/c` and `src/pkjs`.
+which of them show weather, weather conditions, nap states) mean the same in `src/c` and `src/pkjs`.
 
 The emulator's phone side has the plugin API too, with sample readings (Palo Alto's weather, a
 phone at 87 %, a "Design review" event). To try other readings, point `PYPKJS_PLUGIN_FIXTURES` at a
@@ -269,6 +293,9 @@ commands to publish.
   direction helpers the face uses too.
 - `src/c/app_complications.c`, `src/c/app_complications.h`: the readings from the Pebble app,
   kept across restarts, and drawing their icons.
+- `src/c/nap.c`, `src/c/nap.h`: the nap as last sent by the phone, how long it has lasted and when
+  to ask again.
+- `src/pkjs/napper.js`: signing in to Napper and reading the nap in progress.
 - `src/pkjs/index.js`: opens the settings page, sends settings and weather readings to the watch.
 - `src/pkjs/weather.js`: location, city lookup and the MET Norway requests.
 - `src/pkjs/common.js`: what the phone-side files share: the weather conditions, how far ahead
@@ -279,4 +306,5 @@ commands to publish.
 - `test/weather.test.js`: tests for `weather.js`; `test/fixtures/`: recorded MET Norway responses.
 - `test/complications.test.js`: tests for `complications.js`.
 - `test/app_weather.test.js`: tests for `app_weather.js` and for choosing the weather source.
+- `test/napper.test.js`: tests for `napper.js` and for signing in from the settings page.
 - `test/sync.test.js`: checks the C enums against their copies in `src/pkjs`.

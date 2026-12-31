@@ -33,6 +33,7 @@ typedef enum {
   SLOT_TEMP_HIGH_LOW,            // temperature over today's high and low
   SLOT_TEMP_HIGH_LOW_LINE,       // the same side by side
   SLOT_APP,                      // a reading from the Pebble app's Complications list
+  SLOT_NAP,                      // how long the baby's nap in Napper has lasted
   SLOT_KIND_COUNT
 } SlotKind;
 

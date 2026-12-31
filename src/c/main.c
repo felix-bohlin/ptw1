@@ -11,7 +11,8 @@
 // Weather comes from the phone (src/pkjs). The watch decides when a new
 // reading is due and asks for one, except during the user's pause hours.
 // Slots can also show readings from the Pebble app's Complications list,
-// which the phone sends as they change (see app_complications.h).
+// which the phone sends as they change (see app_complications.h), and how long
+// the baby's nap in Napper has lasted (see nap.h).
 //
 // Small status icons can sit in the corners: Quiet Time (top left), low
 // battery (top right) and a lost phone connection (bottom left).
@@ -21,6 +22,7 @@
 
 #include "app_complications.h"
 #include "icons.h"
+#include "nap.h"
 #include "settings.h"
 #include "weather.h"
 
@@ -70,6 +72,7 @@ static AppTimer *s_flick_timer;
 static bool s_flick_subscribed;
 static BatteryChargeState s_battery;
 static WeatherReading s_weather;
+static Nap s_nap;
 static bool s_large_screen;
 static bool s_connected;
 
@@ -83,6 +86,7 @@ static char s_high_low_text[16];
 static char s_forecast_text[16];
 static char s_steps_text[12];
 static char s_heart_text[12];
+static char s_nap_text[12];
 
 // ---------------------------------------------------------------------------
 // Styles
@@ -813,6 +817,34 @@ static void draw_app_item(GContext *ctx, int index, GPoint center, int16_t width
   }
 }
 
+// --- The baby's nap
+
+// Hours and minutes asleep, such as "0:42".
+static void update_nap_text(void) {
+  int32_t minutes = nap_elapsed(&s_nap, time(NULL)) / 60;
+  snprintf(s_nap_text, sizeof(s_nap_text), "%d:%02d", (int)(minutes / 60), (int)(minutes % 60));
+}
+
+// Zs over how long the nap has lasted, or a pause sign while it is paused. All
+// gray once the phone hasn't confirmed it for a while. Nothing when there is no
+// nap, and "Sign in" until the phone is signed in to Napper.
+static void draw_nap(GContext *ctx, GPoint center, int16_t width) {
+  time_t now = time(NULL);
+  NapState state = nap_state(&s_nap, now);
+  if (state == NAP_NONE) {
+    return;
+  }
+  int16_t line = line_height();
+  bool signed_out = state == NAP_SIGNED_OUT;
+  bool gray = signed_out || nap_is_unconfirmed(&s_nap, now);
+  IconDrawer draw_icon = state == NAP_PAUSED ? icon_draw_pause : icon_draw_nap;
+  draw_icon(ctx, GPoint(center.x, center.y - line * 3 / 4), line * 7 / 10,
+            gray ? color_secondary() : color_accent(), color_bg());
+  draw_text_centered(ctx, signed_out ? "Sign in" : s_nap_text,
+                     signed_out ? small_font() : value_font(),
+                     gray ? color_secondary() : color_fg(), center.x, center.y - line / 4, width);
+}
+
 // --- Health
 
 // Today's steps, or nothing where Pebble Health has no data.
@@ -889,6 +921,9 @@ static void draw_slot(GContext *ctx, const Face *f, SlotKind kind, GPoint center
       break;
     case SLOT_HEART_RATE:
       draw_icon_over_value(ctx, center, icon_draw_heart, s_heart_text, px(f, 64));
+      break;
+    case SLOT_NAP:
+      draw_nap(ctx, center, px(f, 64));
       break;
     case SLOT_HIGH_LOW:
       draw_high_low(ctx, f, center);
@@ -1022,6 +1057,17 @@ static void maybe_request_weather(void) {
   }
 }
 
+// How often the phone checks Napper: more often when someone is likely to look.
+#define NAP_CHECK_S (2 * 60)
+#define NAP_CHECK_QUIET_S (10 * 60)   // during Quiet Time
+#define NAP_CHECK_LOOKING_S 30        // when the second hand comes on
+
+static void maybe_request_nap(int32_t interval) {
+  if (slots_use(SLOT_NAP) && connection_service_peek_pebble_app_connection()) {
+    nap_request_if_due(time(NULL), interval);
+  }
+}
+
 static void tick_handler(struct tm *tick_time, TimeUnits changed) {
   s_now = *tick_time;
   if (changed & MINUTE_UNIT) {
@@ -1029,6 +1075,8 @@ static void tick_handler(struct tm *tick_time, TimeUnits changed) {
     update_forecast_text();
     update_health_text();
     maybe_request_weather();
+    update_nap_text();
+    maybe_request_nap(quiet_time_is_active() ? NAP_CHECK_QUIET_S : NAP_CHECK_S);
   }
   layer_mark_dirty(s_canvas);
 }
@@ -1132,6 +1180,9 @@ static void update_second_hand(void) {
   s_show_seconds = show;
   subscribe_ticks();
   refresh_time();  // the next tick could be up to a minute away
+  if (show) {
+    maybe_request_nap(NAP_CHECK_LOOKING_S);
+  }
   animate_second_hand();
 }
 
@@ -1216,6 +1267,14 @@ static bool receive_weather(DictionaryIterator *iter) {
   return true;
 }
 
+static bool receive_nap(DictionaryIterator *iter) {
+  if (!nap_receive(iter, &s_nap, time(NULL))) {
+    return false;
+  }
+  update_nap_text();
+  return true;
+}
+
 // Settings from the settings page. Returns false if the message had none.
 static bool receive_settings(DictionaryIterator *iter) {
   const SettingField fields[] = {
@@ -1258,6 +1317,7 @@ static void inbox_received(DictionaryIterator *iter, void *context) {
   bool changed = receive_weather(iter);
   changed |= receive_settings(iter);
   changed |= app_items_receive(iter);
+  changed |= receive_nap(iter);
   if (changed) {
     layer_mark_dirty(s_canvas);
   }
@@ -1285,6 +1345,8 @@ static void init(void) {
   settings_load(&s_settings);
   weather_init(&s_weather, time(NULL));
   app_items_load();
+  nap_init(&s_nap);
+  update_nap_text();
   update_weather_text();
   refresh_time();
   update_forecast_text();
@@ -1319,7 +1381,7 @@ static void init(void) {
 
   start_wind();
 
-  // Messages are settings, a weather reading, or a reading from the Pebble app
+  // Messages are settings, a weather reading, the nap, or a reading from the Pebble app
   // with its icon (up to 32 x 32 pixels at 4 bits each, 512 bytes).
   app_message_register_inbox_received(inbox_received);
   app_message_open(1024, 32);

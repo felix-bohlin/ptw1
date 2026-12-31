@@ -1,10 +1,11 @@
-// Phone-side glue: the settings page, weather readings for the watch, and
-// readings from the Pebble app's Complications list.
+// Phone-side glue: the settings page, weather readings for the watch, readings
+// from the Pebble app's Complications list, and the baby's nap from Napper.
 
 var appWeather = require('./app_weather');
 var common = require('./common');
 var complications = require('./complications');
 var config = require('./config');
+var napper = require('./napper');
 var weather = require('./weather');
 
 var SLOT = config.SLOT;
@@ -37,11 +38,12 @@ var DEFAULTS = {
   WEATHER_PAUSE_END: 0,
   // Phone-only: the weather the Pebble app shows on the watch, or MET Norway's.
   WEATHER_SOURCE: SOURCE_PEBBLE_APP,
-  CITY: ''  // phone-only, for MET Norway: an empty city means "use the phone's location"
+  CITY: '',  // phone-only, for MET Norway: an empty city means "use the phone's location"
+  NAPPER_BABY: ''  // phone-only: the ID of the baby to show, or empty for the account's first
 };
 
 // Settings that only the phone needs; everything else is sent to the watch.
-var PHONE_ONLY = ['WEATHER_SOURCE', 'CITY'];
+var PHONE_ONLY = ['WEATHER_SOURCE', 'CITY', 'NAPPER_BABY'];
 
 // Copies `extra`'s values over `base`, keeping only known keys of the right type.
 function merge(base, extra) {
@@ -79,6 +81,12 @@ function usesWeather(settings) {
 function usesApp(settings) {
   return anySlot(settings, function (kind) {
     return kind === SLOT.APP;
+  });
+}
+
+function usesNap(settings) {
+  return anySlot(settings, function (kind) {
+    return kind === SLOT.NAP;
   });
 }
 
@@ -252,6 +260,38 @@ function weatherStatusNow(settings) {
   return status;
 }
 
+// Checks Napper and tells the watch. Nothing is sent when Napper can't be
+// reached: the watch goes on counting, and shows that it hasn't been confirmed.
+function updateNap() {
+  var settings = loadSettings();
+  if (!usesNap(settings)) {
+    return;
+  }
+  napper.check(settings.NAPPER_BABY, function (reading) {
+    if (reading) {
+      send(reading, 'nap');
+    }
+  });
+}
+
+// What the settings page asked for beyond the settings themselves: a sign-in
+// code, a sign-in or a sign-out. These are acted on and never stored as
+// settings. Then brings the watch's nap up to date.
+function napperActions(received) {
+  var email = typeof received.NAPPER_EMAIL === 'string' ? received.NAPPER_EMAIL.trim() : '';
+  var code = typeof received.NAPPER_CODE === 'string' ? received.NAPPER_CODE.replace(/\s/g, '') : '';
+  if (received.NAPPER_SIGN_OUT) {
+    napper.signOut();
+  } else if (code && napper.status().codeSentTo) {
+    napper.signIn(code, updateNap);
+    return;
+  } else if (email) {
+    napper.sendCode(email, updateNap);
+    return;
+  }
+  updateNap();
+}
+
 function parseResponse(response) {
   if (!response) {
     return null;
@@ -272,17 +312,22 @@ Pebble.addEventListener('ready', function () {
   followAppWeather(settings);
   updateWeather(false);
   updateComplications(settings);
+  updateNap();
 });
 
 Pebble.addEventListener('appmessage', function (e) {
   if (e.payload && e.payload.WEATHER_REQUEST) {
     updateWeather(true);
   }
+  if (e.payload && e.payload.NAP_REQUEST) {
+    updateNap();
+  }
 });
 
 Pebble.addEventListener('showConfiguration', function () {
   var settings = loadSettings();
-  Pebble.openURL(config.url(settings, weather.resolvedCity(settings.CITY), weatherStatusNow(settings)));
+  Pebble.openURL(config.url(settings, weather.resolvedCity(settings.CITY),
+    weatherStatusNow(settings), napper.status()));
 });
 
 Pebble.addEventListener('webviewclosed', function (e) {
@@ -300,4 +345,5 @@ Pebble.addEventListener('webviewclosed', function (e) {
     updateWeather(true);
   } : null);
   updateComplications(settings);
+  napperActions(received);
 });

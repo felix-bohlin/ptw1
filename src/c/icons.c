@@ -44,6 +44,29 @@ void icon_draw_heart(GContext *ctx, GPoint center, int16_t half, GColor color, G
   icon_fill_shape(ctx, center, half, POINT, ARRAY_LENGTH(POINT), color);
 }
 
+// A Z `w` by `h` with its top left corner at (`x`, `y`), in lines `line_w` thick.
+static void draw_z(GContext *ctx, int16_t x, int16_t y, int16_t w, int16_t h, int16_t line_w) {
+  graphics_context_set_stroke_width(ctx, line_w);
+  graphics_draw_line(ctx, GPoint(x, y), GPoint(x + w, y));
+  graphics_draw_line(ctx, GPoint(x + w, y), GPoint(x, y + h));
+  graphics_draw_line(ctx, GPoint(x, y + h), GPoint(x + w, y + h));
+}
+
+void icon_draw_nap(GContext *ctx, GPoint center, int16_t half, GColor color, GColor bg) {
+  graphics_context_set_stroke_color(ctx, color);
+  draw_z(ctx, center.x - icon_part(half, 70), center.y - icon_part(half, 25),
+         icon_part(half, 75), icon_part(half, 90), 3);
+  draw_z(ctx, center.x + icon_part(half, 30), center.y - icon_part(half, 75),
+         icon_part(half, 45), icon_part(half, 50), 2);
+}
+
+void icon_draw_pause(GContext *ctx, GPoint center, int16_t half, GColor color, GColor bg) {
+  int16_t w = icon_part(half, 36), h = icon_part(half, 120), gap = icon_part(half, 18);
+  graphics_context_set_fill_color(ctx, color);
+  graphics_fill_rect(ctx, GRect(center.x - gap - w, center.y - h / 2, w, h), 1, GCornersAll);
+  graphics_fill_rect(ctx, GRect(center.x + gap, center.y - h / 2, w, h), 1, GCornersAll);
+}
+
 void icon_draw_bluetooth_off(GContext *ctx, GPoint center, int16_t half, GColor color,
                              GColor bg) {
   int16_t line_w = half >= 14 ? 2 : 1;
