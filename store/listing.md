@@ -29,6 +29,8 @@ Pick what goes at 3, 6 and 9 o'clock:
   days ahead
 - Temperature with the next rain or snow, stacked or in a row
 - Steps and heart rate from Pebble Health
+- How long your baby's nap in the Napper app has lasted (unofficial: PTW1 is not made or supported
+  by Napper, and a change on their side can break it)
 - Readings from the Pebble app's complications: your phone's battery, your next calendar event,
   or anything an installed plugin offers
 
@@ -57,7 +59,9 @@ First release.
   found. MET Norway keeps
   your phone's IP address and the coordinates in its access logs, stored in Oslo, Norway;
   see its privacy policy: https://www.met.no/en/About-us/privacy
-- **Internet**: only if you choose MET Norway's weather: api.met.no (weather) and
+- **Internet**: only if you choose MET Norway's weather or the nap timer. For the nap timer:
+  api.napper.app, with your Napper sign-in, which is kept on your phone and sent nowhere else. For
+  the weather: api.met.no (weather) and
   geocoding-api.open-meteo.com (looking up the city you type). The Pebble app's weather and
   readings need no internet from PTW1.
 - **Pebble app readings**: what a Pebble app complication shows, such as your next calendar
@@ -66,7 +70,7 @@ First release.
 - **Health**: steps and heart rate, read on the watch and never sent anywhere. Only used if you
   pick the Steps or Heart rate complication.
 
-No accounts, no analytics, no other servers.
+No analytics, no other servers, and no account except your own Napper one if you use the nap timer.
 
 ## Links
 

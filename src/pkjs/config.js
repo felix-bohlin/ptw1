@@ -45,7 +45,8 @@ var SLOT = {
   WEATHER_HIGH_LOW: 11,
   TEMP_HIGH_LOW: 12,
   TEMP_HIGH_LOW_LINE: 13,
-  APP: 14
+  APP: 14,
+  NAP: 15
 };
 
 var WEATHER_GROUP = 'Weather';
@@ -66,6 +67,7 @@ var SLOT_KINDS = [
   { value: SLOT.TEMP_FORECAST_LINE, label: 'Temp + next rain/snow (in a row)', group: WEATHER_GROUP },
   { value: SLOT.STEPS, label: 'Steps', group: 'Health' },
   { value: SLOT.HEART_RATE, label: 'Heart rate', group: 'Health' },
+  { value: SLOT.NAP, label: 'Nap timer (Napper)', group: 'Baby' },
   { value: SLOT.APP, label: 'Pebble app complication', group: 'Pebble app' }
 ];
 
@@ -176,13 +178,14 @@ var CSS =
   '.sw span{display:block;width:36px;height:36px;border-radius:50%;border:3px solid transparent}' +
   '.sw input:checked+span{border-color:#fff}' +
   '.note{color:#888;font-size:13px;margin-top:6px}' +
-  'input[type=text]{font-size:16px;background:#2a2a2a;color:#eee;border:0;border-radius:8px;' +
+  'input[type=text],input[type=email]{font-size:16px;background:#2a2a2a;color:#eee;border:0;border-radius:8px;' +
   'padding:6px 8px;width:55%}' +
+  '.row button{width:auto;margin:0;padding:8px 14px;font-size:15px}' +
   'button{display:block;width:100%;margin:28px 0 8px;padding:14px;font-size:17px;font-weight:600;' +
   'color:#000;background:#5af;border:0;border-radius:12px}';
 
 // The page's own script. Saving sends every setting in `keys` that has a
-// control, and the city.
+// control, the city, and what was typed or pressed under Napper.
 function script(keys) {
   return 'function val(n){var e=document.querySelector("[name="+n+"]:checked")||document.querySelector("select[name="+n+"]");' +
     'return e?parseInt(e.value,10):undefined}' +
@@ -192,14 +195,22 @@ function script(keys) {
     'document.getElementById("source0").style.display=s===0?"":"none";' +
     'document.getElementById("source1").style.display=s===1?"":"none"}' +
     'document.querySelector("select[name=WEATHER_SOURCE]").addEventListener("change",showSource);showSource();' +
-    'document.getElementById("save").addEventListener("click",function(){' +
+    'function text(n){var e=document.querySelector("input[name="+n+"]");return e?e.value.trim():""}' +
+    'function save(signOut){' +
     'var keys=' + JSON.stringify(keys) + ',out={};' +
     'keys.forEach(function(k){var v=val(k);if(v!==undefined&&!isNaN(v))out[k]=v});' +
     'if(!val("PAUSE")){out.WEATHER_PAUSE_START=0;out.WEATHER_PAUSE_END=0}' +
-    'out.CITY=document.querySelector("input[name=CITY]").value.trim();' +
+    'out.CITY=text("CITY");' +
+    'var baby=document.querySelector("select[name=NAPPER_BABY]");if(baby)out.NAPPER_BABY=baby.value;' +
+    'if(signOut===true)out.NAPPER_SIGN_OUT=1;' +
+    'else{out.NAPPER_EMAIL=text("NAPPER_EMAIL");out.NAPPER_CODE=text("NAPPER_CODE")}' +
     'var m=/[?&]return_to=([^&]*)/.exec(location.search);' +
     'var base=m?decodeURIComponent(m[1]):"pebblejs://close#";' +
-    'document.location=base+encodeURIComponent(JSON.stringify(out))});';
+    'document.location=base+encodeURIComponent(JSON.stringify(out))}' +
+    'document.getElementById("save").addEventListener("click",save);' +
+    '["napsend","napcode"].forEach(function(id){var b=document.getElementById(id);' +
+    'if(b)b.addEventListener("click",save)});' +
+    'var o=document.getElementById("napout");if(o)o.addEventListener("click",function(){save(true)});';
 }
 
 // Why the Pebble app's weather isn't shown, from app_weather.js's status.
@@ -291,7 +302,63 @@ function cityNote(resolved) {
   return '';
 }
 
-function html(s, resolvedCity, weatherStatus) {
+// What went wrong with Napper, from napper.js's status.
+var NAPPER_PROBLEMS = {
+  BAD_EMAIL: 'Napper didn\'t accept that email address.',
+  BAD_CODE: 'Napper didn\'t accept that code. Try again, or ask for a new one.',
+  EXPIRED: 'Napper signed PTW1 out. Sign in again.',
+  RATE_LIMIT: 'Napper asked PTW1 to slow down. It tries again in a few minutes.',
+  OFFLINE: 'Napper couldn\'t be reached.',
+  NO_BABY: 'There is no baby in this Napper account.',
+  UNEXPECTED: 'Napper answered in a way PTW1 doesn\'t understand. Its interface may have changed.'
+};
+
+// The Napper card: signing in takes two visits to this page, one for the email
+// address and one for the code. `napper` is status() in napper.js.
+function napperCard(s, napper) {
+  var out = '';
+  var babies = napper.babies || [];
+  if (napper.signedIn) {
+    out += '<div class="row"><span>Signed in</span><button id="napout">Sign out</button></div>';
+    if (napper.email) {
+      out += '<div class="note">' + escapeHtml(napper.email) + '</div>';
+    }
+    if (babies.length > 1) {
+      out += '<div class="row"><span>Baby</span>' + select('NAPPER_BABY', babies.map(function (b) {
+        return { value: escapeHtml(b.id), label: b.name };
+      }), escapeHtml(s.NAPPER_BABY)) + '</div>';
+    } else if (babies.length) {
+      out += '<div class="note">Showing ' + escapeHtml(babies[0].name) + '\'s naps.</div>';
+    }
+    if (napper.checkedAt) {
+      out += '<div class="note">Last checked at ' + clock(napper.checkedAt) + '.</div>';
+    }
+  } else {
+    if (napper.codeSentTo) {
+      out += '<div class="note">Napper sent a code to ' + escapeHtml(napper.codeSentTo) + '.</div>' +
+        '<div class="row"><input type="text" name="NAPPER_CODE" placeholder="Code" ' +
+        'inputmode="numeric" autocomplete="one-time-code"><button id="napcode">Sign in</button></div>';
+    }
+    out += '<div class="row"><input type="email" name="NAPPER_EMAIL" placeholder="' +
+      (napper.codeSentTo ? 'Send a new code to' : 'Your Napper email') +
+      '" autocapitalize="none" autocorrect="off"><button id="napsend">Send code</button></div>';
+  }
+  if (napper.error) {
+    out += '<div class="note">' + escapeHtml(NAPPER_PROBLEMS[napper.error] ||
+      NAPPER_PROBLEMS.UNEXPECTED) + '</div>';
+  }
+  if (!napper.signedIn) {
+    out += '<div class="note">This page closes when you press Send code. Open it again to enter the ' +
+      'code from the email.</div>';
+  }
+  return '<h2>Napper</h2><div class="card">' + out +
+    '<div class="note">For the nap timer complication: how long the nap running in Napper has ' +
+    'lasted, without its pauses. A nap you start or stop shows within about two minutes, or ten ' +
+    'during Quiet Time. Napper has no official way in for other apps, so an update of theirs can ' +
+    'break this. PTW1 only reads, and the sign-in stays on this phone.</div></div>';
+}
+
+function html(s, resolvedCity, weatherStatus, napper) {
   var paused = s.WEATHER_PAUSE_START !== s.WEATHER_PAUSE_END;
   // Suggest a night-time pause when none is set yet.
   var pauseStart = paused ? s.WEATHER_PAUSE_START : 23;
@@ -321,6 +388,7 @@ function html(s, resolvedCity, weatherStatus) {
     'the first reading, the next slot the second. It needs plugins, a preview you turn on in ' +
     'the Pebble app\'s settings.</div>' +
     '</div>' +
+    napperCard(s, napper || {}) +
     '<h2>Corner icons</h2><div class="card">' +
     '<div class="row"><span>Quiet Time</span>' + select('QUIET_ICON', YES_NO, s.QUIET_ICON) +
     '</div>' +
@@ -368,15 +436,17 @@ function html(s, resolvedCity, weatherStatus) {
     'reach, the weather unavailable, or the pause hours) the weather complications stay ' +
     'empty.</div></div>' +
     '<button id="save">Save</button>' +
-    '<script>' + script(Object.keys(s).filter(function (k) { return k !== 'CITY'; })) +
+    '<script>' + script(Object.keys(s).filter(function (k) {
+      return k !== 'CITY' && k !== 'NAPPER_BABY';
+    })) +
     '</script></body></html>';
 }
 
 module.exports = {
   SLOT: SLOT,
   isWeatherSlot: isWeatherSlot,
-  url: function (settings, resolvedCity, weatherStatus) {
+  url: function (settings, resolvedCity, weatherStatus, napper) {
     return 'data:text/html;charset=utf-8,' +
-      encodeURIComponent(html(settings, resolvedCity, weatherStatus));
+      encodeURIComponent(html(settings, resolvedCity, weatherStatus, napper));
   }
 };

@@ -32,6 +32,11 @@ void icon_draw_steps(GContext *ctx, GPoint center, int16_t half, GColor color, G
 // A heart, for heart rate.
 void icon_draw_heart(GContext *ctx, GPoint center, int16_t half, GColor color, GColor bg);
 
+// Two Zs, the smaller one up and to the right, for a nap; and two bars, for a
+// paused one.
+void icon_draw_nap(GContext *ctx, GPoint center, int16_t half, GColor color, GColor bg);
+void icon_draw_pause(GContext *ctx, GPoint center, int16_t half, GColor color, GColor bg);
+
 // The Bluetooth symbol crossed out, for a lost connection to the phone.
 void icon_draw_bluetooth_off(GContext *ctx, GPoint center, int16_t half, GColor color,
                              GColor bg);

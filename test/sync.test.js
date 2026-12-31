@@ -55,3 +55,8 @@ test('weather conditions: WeatherCondition in weather.h and CONDITION in common.
   const common = require('../src/pkjs/common.js');
   assert.deepEqual(prefixed('WEATHER_', common.CONDITION), cEnum('src/c/weather.h', 'WeatherCondition'));
 });
+
+test('nap states: NapState in nap.h and NAP in napper.js', () => {
+  const napper = require('../src/pkjs/napper.js');
+  assert.deepEqual(prefixed('NAP_', napper.NAP), cEnum('src/c/nap.h', 'NapState'));
+});
