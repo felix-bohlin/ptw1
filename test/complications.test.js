@@ -82,7 +82,8 @@ const LIST = { instances: [
   wanted('weather', 'location', 0, 'temperature'),
   wanted('phone', 'phone_state', 0, 'battery_level'),
   wanted('calendar', 'event', 0, 'starts_at'),
-  wanted('weather', 'location', 0, 'condition')
+  wanted('weather', 'location', 0, 'condition'),
+  wanted('phone', 'phone_state', 0, 'battery_level')
 ] };
 
 // A 3 x 2 glyph: palette 0 transparent, 1 black.
@@ -101,9 +102,9 @@ test('the first readings the watch can show go to the slots in the list\'s order
   const list = source('preferences', 'complications');
   assert.equal(list.length, 1);
   list[0].request.onData(LIST);
-  // Three slots: the fourth reading in the list is not subscribed to.
+  // Four slots: the fifth reading in the list is not subscribed to.
   assert.deepEqual(subscriptions.slice(1).map((s) => s.request.category + '/' + s.request.item),
-    ['weather/location', 'phone/phone_state', 'calendar/event']);
+    ['weather/location', 'phone/phone_state', 'calendar/event', 'weather/location']);
   assert.deepEqual(subscriptions[1].request.properties, ['name', 'temperature']);
   assert.equal(subscriptions[1].request.iconPixelSize, undefined);
 
@@ -112,10 +113,12 @@ test('the first readings the watch can show go to the slots in the list\'s order
     battery_level: { numericValue: { value: 86.6, unit: '%' } } } }] });
   subscriptions[3].request.onData({ instances: [{ properties: {
     name: short('Tandläkaren'), starts_at: short('14:30') } }] });
+  subscriptions[4].request.onData(weatherData('6°'));
   assert.deepEqual(sent, [
     { APP_INDEX: 0, APP_TEXT: '6°', APP_CAPTION: 'Göteborg' },
     { APP_INDEX: 1, APP_TEXT: '87%', APP_CAPTION: 'Phone' },
-    { APP_INDEX: 2, APP_TEXT: '14:30', APP_CAPTION: 'Tandläkaren' }
+    { APP_INDEX: 2, APP_TEXT: '14:30', APP_CAPTION: 'Tandläkaren' },
+    { APP_INDEX: 3, APP_TEXT: 'Rain', APP_CAPTION: 'Göteborg' }
   ]);
 });
 
@@ -131,10 +134,11 @@ test('readings no installed plugin offers, or only as shapes the watch can\'t sh
   const condition = subscriptions[1].request;
   assert.deepEqual(condition.properties, ['name', 'condition']);
   assert.deepEqual(condition.iconPixelSize, { w: 28, h: 28 });
-  // The other two slots are cleared.
+  // The other three slots are cleared.
   assert.deepEqual(sent, [
     { APP_INDEX: 1, APP_TEXT: '', APP_CAPTION: '' },
-    { APP_INDEX: 2, APP_TEXT: '', APP_CAPTION: '' }
+    { APP_INDEX: 2, APP_TEXT: '', APP_CAPTION: '' },
+    { APP_INDEX: 3, APP_TEXT: '', APP_CAPTION: '' }
   ]);
 });
 

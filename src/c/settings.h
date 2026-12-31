@@ -37,7 +37,9 @@ typedef enum {
   SLOT_KIND_COUNT
 } SlotKind;
 
-enum { SLOT_3 = 0, SLOT_6, SLOT_9, SLOT_COUNT };
+// Clockwise from 3 o'clock, the order the Pebble app's readings fill them in.
+enum { SLOT_3 = 0, SLOT_6, SLOT_9, SLOT_12, SLOT_COUNT };
+#define STORED_SLOT_COUNT 3  // the slots in Settings.slots; the 12 o'clock one came later
 
 typedef enum {
   UNITS_CELSIUS = 0,
@@ -50,7 +52,7 @@ typedef struct {
   uint8_t style;
   uint8_t theme;
   uint8_t accent_argb;
-  uint8_t slots[SLOT_COUNT];
+  uint8_t slots[STORED_SLOT_COUNT];  // 3, 6 and 9 o'clock; read with settings_slot()
   uint8_t battery_threshold;
   // Added in version 2. Fields are only ever appended; settings stored by an
   // older version load with the newer fields at their defaults.
@@ -69,12 +71,16 @@ typedef struct {
   uint8_t bt_vibrate;      // buzz when the phone disconnects
   // Added in version 6.
   uint8_t flick_details;   // a wrist flick shows the second hand
+  // Added in version 7.
+  uint8_t slot_12;         // the 12 o'clock slot
 } Settings;
 
 void settings_defaults(Settings *s);
 void settings_sanitize(Settings *s);
 void settings_load(Settings *s);
 void settings_save(const Settings *s);
+// What a slot (SLOT_3 to SLOT_12) shows.
+SlotKind settings_slot(const Settings *s, int slot);
 // True for the slot kinds that show weather.
 bool settings_slot_is_weather(SlotKind kind);
 bool settings_uses_weather(const Settings *s);

@@ -26,6 +26,7 @@ var DEFAULTS = {
   SLOT3: SLOT.DATE,
   SLOT6: SLOT.TEMP_FORECAST,
   SLOT9: SLOT.EMPTY,
+  SLOT12: SLOT.EMPTY,
   MINUTE_TICKS: 0,
   BATT_CORNER: 1,
   BATT_THRESHOLD: 20,
@@ -69,9 +70,9 @@ function watchSettings(settings) {
   return out;
 }
 
-// Whether any of the three slots shows a kind that `test(kind)` accepts.
+// Whether any of the slots shows a kind that `test(kind)` accepts.
 function anySlot(settings, test) {
-  return [settings.SLOT3, settings.SLOT6, settings.SLOT9].some(test);
+  return [settings.SLOT3, settings.SLOT6, settings.SLOT9, settings.SLOT12].some(test);
 }
 
 function usesWeather(settings) {

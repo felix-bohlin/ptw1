@@ -201,6 +201,7 @@ function phone(account) {
   load('index.js');
   return {
     handlers,
+    sent,
     naps: () => sent.filter((m) => 'NAP_STATE' in m),
     page: () => { handlers.showConfiguration(); return page; },
     save: (values) => handlers.webviewclosed({ response: encodeURIComponent(JSON.stringify(values)) })
@@ -261,4 +262,13 @@ test('Napper is asked when the watch asks, and never when no slot shows the nap'
   requests = [];
   p.handlers.appmessage({ payload: { NAP_REQUEST: 1 } });
   assert.equal(requests.length, 0);
+});
+
+test('the 12 o\'clock slot can be set on the settings page and shows the nap', () => {
+  const p = phone(undefined);
+  server = () => day(nap(3));
+  assert.match(p.page(), /name="SLOT12"/);
+  p.save({ SLOT3: 0, SLOT12: NAP_SLOT });
+  assert.equal(p.sent.find((m) => 'SLOT12' in m).SLOT12, NAP_SLOT);
+  assert.equal(p.naps().length, 1);
 });

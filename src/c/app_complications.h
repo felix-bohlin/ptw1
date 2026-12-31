@@ -6,7 +6,7 @@
 // by the phone in the list's order: the first slot set to "Pebble app
 // complication" shows item 0, the next item 1, and so on.
 
-#define APP_ITEM_COUNT 3
+#define APP_ITEM_COUNT 4
 
 // Loads the last readings, so they show before the phone sends new ones.
 void app_items_load(void);

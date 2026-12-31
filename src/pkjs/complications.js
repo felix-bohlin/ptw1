@@ -12,7 +12,7 @@
 // Needs the Pebble app's plugin API (Pebble.subscribeToSource), a preview that
 // is off until the user turns plugins on in the Pebble app.
 
-var ITEM_COUNT = 3;          // as many as the watch has slots
+var ITEM_COUNT = 4;          // as many as the watch has slots
 var TEXT_BYTES = 23;         // the watch's buffers, less the terminating zero
 var CAPTION_BYTES = 31;
 var ICON_MAX = 32;           // pixels each way the watch accepts

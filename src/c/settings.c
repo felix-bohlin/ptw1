@@ -1,7 +1,7 @@
 #include "settings.h"
 
 #define SETTINGS_PERSIST_KEY 1
-#define SETTINGS_VERSION 6
+#define SETTINGS_VERSION 7
 
 // Size of the struct each version stored; fields after that keep their defaults.
 static const size_t VERSION_SIZE[SETTINGS_VERSION + 1] = {
@@ -10,7 +10,8 @@ static const size_t VERSION_SIZE[SETTINGS_VERSION + 1] = {
   [3] = offsetof(Settings, minute_ticks),
   [4] = offsetof(Settings, quiet_icon),
   [5] = offsetof(Settings, flick_details),
-  [6] = sizeof(Settings),
+  [6] = offsetof(Settings, slot_12),
+  [7] = sizeof(Settings),
 };
 
 #define BATTERY_THRESHOLD_MIN 5
@@ -33,6 +34,7 @@ void settings_defaults(Settings *s) {
     .bt_icon = 0,
     .bt_vibrate = 0,
     .flick_details = 0,
+    .slot_12 = SLOT_EMPTY,
   };
 }
 
@@ -49,10 +51,13 @@ void settings_sanitize(Settings *s) {
   if ((s->accent_argb & 0xC0) != 0xC0) {
     s->accent_argb = d.accent_argb;
   }
-  for (int i = 0; i < SLOT_COUNT; i++) {
+  for (int i = 0; i < STORED_SLOT_COUNT; i++) {
     if (s->slots[i] >= SLOT_KIND_COUNT) {
       s->slots[i] = SLOT_EMPTY;
     }
+  }
+  if (s->slot_12 >= SLOT_KIND_COUNT) {
+    s->slot_12 = d.slot_12;
   }
   if (s->units >= UNITS_COUNT) {
     s->units = d.units;
@@ -92,6 +97,10 @@ void settings_save(const Settings *s) {
   persist_write_data(SETTINGS_PERSIST_KEY, s, sizeof(*s));
 }
 
+SlotKind settings_slot(const Settings *s, int slot) {
+  return (SlotKind)(slot == SLOT_12 ? s->slot_12 : s->slots[slot]);
+}
+
 bool settings_slot_is_weather(SlotKind kind) {
   // The phone has its own list: the Weather group of the slot menu in
   // src/pkjs/config.js. test/sync.test.js checks that the two agree.
@@ -111,7 +120,7 @@ bool settings_slot_is_weather(SlotKind kind) {
 
 bool settings_uses_weather(const Settings *s) {
   for (int i = 0; i < SLOT_COUNT; i++) {
-    if (settings_slot_is_weather(s->slots[i])) {
+    if (settings_slot_is_weather(settings_slot(s, i))) {
       return true;
     }
   }

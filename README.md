@@ -13,7 +13,7 @@ An analog watchface for the **Pebble Time 2** and **Pebble Round 2**, built with
 - When the face opens, the hands wind forward an hour into the time, slowing as they arrive.
 - Optional **second hand on flick**: a flick of the wrist shows the second hand for 5 seconds
   even when the backlight stays off, as in daylight. Off by default.
-- Three optional complication slots at 3, 6 and 9 o'clock: date, watch battery, weather,
+- Four optional complication slots at 3, 6, 9 and 12 o'clock: date, watch battery, weather,
   temperature, the next rain or snow, today's high and low, steps, heart rate, how long the
   baby's nap in [Napper](https://napper.app) has lasted, or readings you pick in the Pebble app. The weather is the same as in the watch's Weather app, or MET Norway's if you
   prefer. Values (the date, temperatures, numbers) are bold, so they hold their own next to the
@@ -33,7 +33,7 @@ An analog watchface for the **Pebble Time 2** and **Pebble Round 2**, built with
 | Second hand on flick | Yes, No | No |
 | Accent color | 12 colors from the Pebble palette | Picton Blue |
 | Background | Dark, Light | Dark |
-| 3 / 6 / 9 o'clock slot | Empty; Date and watch: Date, Watch battery; Weather: Weather, Weather + high/low, Temperature, High/low today, Temp + high/low (stacked), Temp + high/low (in a row), Next rain or snow, Temp + next rain/snow (stacked), Temp + next rain/snow (in a row); Health: Steps, Heart rate; Baby: Nap timer (Napper); Pebble app: Pebble app complication | Date / Temp + next rain/snow (stacked) / Empty |
+| 3 / 6 / 9 / 12 o'clock slot | Empty; Date and watch: Date, Watch battery; Weather: Weather, Weather + high/low, Temperature, High/low today, Temp + high/low (stacked), Temp + high/low (in a row), Next rain or snow, Temp + next rain/snow (stacked), Temp + next rain/snow (in a row); Health: Steps, Heart rate; Baby: Nap timer (Napper); Pebble app: Pebble app complication | Date / Temp + next rain/snow (stacked) / Empty / Empty |
 | Quiet Time icon | Yes, No | Yes |
 | Low battery icon | Yes, No | Yes |
 | Low battery at or below | 5–50 % | 20 % |

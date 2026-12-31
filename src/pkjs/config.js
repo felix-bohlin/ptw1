@@ -381,6 +381,7 @@ function html(s, resolvedCity, weatherStatus, napper) {
     '<div class="row slot"><span>3 o\'clock</span>' + select('SLOT3', SLOT_KINDS, s.SLOT3) + '</div>' +
     '<div class="row slot"><span>6 o\'clock</span>' + select('SLOT6', SLOT_KINDS, s.SLOT6) + '</div>' +
     '<div class="row slot"><span>9 o\'clock</span>' + select('SLOT9', SLOT_KINDS, s.SLOT9) + '</div>' +
+    '<div class="row slot"><span>12 o\'clock</span>' + select('SLOT12', SLOT_KINDS, s.SLOT12) + '</div>' +
     '<div class="note">Steps and heart rate come from Pebble Health. Heart rate shows the ' +
     'latest reading from the last 15 minutes, and stays empty otherwise.</div>' +
     '<div class="note">Pebble app complication shows the readings you chose under Complications in ' +
